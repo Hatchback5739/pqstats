@@ -30,7 +30,7 @@ def calculate_due_date(tabled_str, house, is_named_day):
         return add_working_days(tabled_str, 10)
     return add_working_days(tabled_str, 2 if is_named_day else 5)
 
-def fetch_pages(params, max_pages=500):
+def fetch_pages(params, max_pages=30):
     items = []
     take = 100
     for page in range(max_pages):
@@ -110,10 +110,10 @@ def main():
             for row in json.load(f).get("questions", []):
                 existing[row["id"]] = row
 
-    since = (datetime.utcnow() - timedelta(days=365)).strftime("%Y-%m-%d")
+    since = (datetime.utcnow() - timedelta(days=30)).strftime("%Y-%m-%d")
 
-    answered = fetch_pages({"answeredWhenFrom": since, "house": "Commons"}, max_pages=500)
-    unanswered = fetch_pages({"answered": "Unanswered", "house": "Commons"}, max_pages=60)
+    answered = fetch_pages({"answeredWhenFrom": since, "house": "Commons"}, max_pages=30)
+    unanswered = fetch_pages({"answered": "Unanswered", "house": "Commons"}, max_pages=5)
 
     for item in answered + unanswered:
         row = simplify(item, party_cache)
