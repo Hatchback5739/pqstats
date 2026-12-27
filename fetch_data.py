@@ -164,3 +164,6 @@ def month_ranges(days_back):
     """Yields (start_str, end_str) tuples in 30-day chunks."""
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=days_back)
+
+if __name__ == "__main__":
+    main()
