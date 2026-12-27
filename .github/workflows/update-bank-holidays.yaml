@@ -1,0 +1,25 @@
+name: Update Bank Holidays
+
+on:
+  schedule:
+    - cron: '0 3 1 1,7 *'  # Runs at 03:00 UTC on 1 Jan and 1 Jul
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python fetch_bank_holidays.py
+      - run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/bank_holidays.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update bank_holidays.json" && git push)
