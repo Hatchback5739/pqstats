@@ -187,6 +187,17 @@ def save_questions(existing):
         json.dump(output, f, separators=(",", ":"))
 
 
+def month_ranges(days_back=365):
+    """Yields (start_str, end_str) tuples in 30-day chunks covering the last year."""
+    end = datetime.utcnow().date()
+    start = end - timedelta(days=days_back)
+    current = start
+    while current <= end:
+        chunk_end = min(current + timedelta(days=29), end)
+        yield current.strftime("%Y-%m-%d"), chunk_end.strftime("%Y-%m-%d")
+        current = chunk_end + timedelta(days=1)
+
+
 def main():
     os.makedirs("data", exist_ok=True)
     session = build_session()
@@ -199,16 +210,24 @@ def main():
 
     party_cache = load_party_cache()
 
-    since = (datetime.utcnow() - timedelta(days=30)).strftime("%Y-%m-%d")
+    # Fetch answered questions in 30-day chunks so `skip` stays small and fast
+    for start_date, end_date in month_ranges(days_back=365):
+        print(f"Fetching answered questions: {start_date} to {end_date}")
+        params = {
+            "answeredWhenFrom": start_date,
+            "answeredWhenTo": end_date,
+        }
+        answered = fetch_pages(session, params, max_pages=100)
+        for item in answered:
+            row = simplify(session, item, party_cache)
+            if row["id"]:
+                existing[row["id"]] = row
+        # Save after every chunk so progress is preserved if anything fails
+        save_questions(existing)
+        save_party_cache(party_cache)
 
-    answered = fetch_pages(session, {"answeredWhenFrom": since}, max_pages=100)
-    for item in answered:
-        row = simplify(session, item, party_cache)
-        if row["id"]:
-            existing[row["id"]] = row
-    save_questions(existing)
-    save_party_cache(party_cache)
-
+    # Fetch currently unanswered questions (for the upcoming calendar)
+    print("Fetching unanswered questions")
     unanswered = fetch_pages(session, {"answered": "Unanswered"}, max_pages=50)
     for item in unanswered:
         row = simplify(session, item, party_cache)
