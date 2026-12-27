@@ -57,13 +57,15 @@ def add_working_days(start_date_str, working_days, bank_holidays):
     return dt.strftime("%Y-%m-%d")
 
 
-def calculate_due_date(tabled_str, house, is_named_day, bank_holidays):
-    """Cabinet Office guidelines: 2 working days (Named Day), 5 (Commons Ordinary), 10 (Lords)."""
+def calculate_due_date(tabled_str, house, is_named_day, date_for_answer_str, bank_holidays):
+    """Uses Parliament's chosen dateForAnswer for Named Day; working-day rules otherwise."""
+    if is_named_day and date_for_answer_str:
+        return date_for_answer_str
     if not tabled_str:
         return None
     if house == "Lords":
         return add_working_days(tabled_str, 10, bank_holidays)
-    return add_working_days(tabled_str, 2 if is_named_day else 5, bank_holidays)
+    return add_working_days(tabled_str, 5, bank_holidays)
 
 
 def load_party_cache():
@@ -175,7 +177,8 @@ def simplify(session, item, party_cache, bank_holidays):
     house = v.get("house") or "Commons"
     is_named = bool(v.get("isNamedDay"))
     tabled = (v.get("dateTabled") or "")[:10]
-    due = calculate_due_date(tabled, house, is_named, bank_holidays)
+    date_for_answer = (v.get("dateForAnswer") or "")[:10] or None
+    due = calculate_due_date(tabled, house, is_named, date_for_answer, bank_holidays)
 
     return {
         "id": v.get("id"),
