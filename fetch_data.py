@@ -1,7 +1,7 @@
 import json
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -12,32 +12,9 @@ BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 
 QUESTIONS_PATH = "data/questions.json"
 MEMBERS_CACHE_PATH = "data/members.json"
-CACHE_MAX_AGE_DAYS = 28  # Refresh members.json every 4 weeks
 BANK_HOLIDAYS_PATH = "data/bank_holidays.json"
+CACHE_MAX_AGE_DAYS = 28  # Refresh members.json every 4 weeks
 
-def save_bank_holidays(session):
-    try:
-        r = session.get("https://www.gov.uk/bank-holidays.json", timeout=20)
-        r.raise_for_status()
-        events = r.json().get("england-and-wales", {}).get("events", [])
-        dates = sorted({event["date"] for event in events if "date" in event})
-        with open(BANK_HOLIDAYS_PATH, "w", encoding="utf-8") as f:
-            json.dump(dates, f, separators=(",", ":"))
-    except requests.RequestException:
-        pass
-
-
-
-
-def load_bank_holidays(session):
-    """Fetches official England & Wales bank holiday dates as a set of YYYY-MM-DD strings."""
-    try:
-        r = session.get(BANK_HOLIDAYS_URL, timeout=20)
-        r.raise_for_status()
-        events = r.json().get("england-and-wales", {}).get("events", [])
-        return {event["date"] for event in events if "date" in event}
-    except requests.RequestException:
-        return set()
 
 def build_session():
     session = requests.Session()
@@ -51,44 +28,45 @@ def build_session():
     return session
 
 
+def save_bank_holidays(session):
+    """Downloads England & Wales bank holidays to data/bank_holidays.json for the frontend."""
+    try:
+        r = session.get(BANK_HOLIDAYS_URL, timeout=20)
+        r.raise_for_status()
+        events = r.json().get("england-and-wales", {}).get("events", [])
+        dates = sorted({event["date"] for event in events if "date" in event})
+        with open(BANK_HOLIDAYS_PATH, "w", encoding="utf-8") as f:
+            json.dump(dates, f, separators=(",", ":"))
+    except requests.RequestException:
+        pass
+
+
 def load_party_cache():
-    """Loads members.json, resetting it if it is older than 28 days."""
+    """Loads members.json and returns (members_dict, last_updated_str). Resets if >= 28 days old."""
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if not os.path.exists(MEMBERS_CACHE_PATH):
-        return {}
+        return {}, today_str
 
     try:
         with open(MEMBERS_CACHE_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (json.JSONDecodeError, OSError):
-        return {}
+        return {}, today_str
 
-    # Support legacy flat dict format or new wrapper format
     if "members" in data and "last_updated" in data:
         try:
-            last_dt = datetime.strptime(data["last_updated"], "%Y-%m-%d")
-            if (datetime.utcnow() - last_dt).days >= CACHE_MAX_AGE_DAYS:
-                return {}
-            return data["members"]
+            last_dt = datetime.strptime(data["last_updated"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            if (datetime.now(timezone.utc) - last_dt).days >= CACHE_MAX_AGE_DAYS:
+                return {}, today_str
+            return data["members"], data["last_updated"]
         except ValueError:
-            return {}
+            return {}, today_str
 
-    return data
+    return data, today_str
 
 
-def save_party_cache(cache):
-    """Saves members.json with a timestamp so we know when to refresh it."""
-    last_updated = datetime.utcnow().strftime("%Y-%m-%d")
-    if os.path.exists(MEMBERS_CACHE_PATH):
-        try:
-            with open(MEMBERS_CACHE_PATH, "r", encoding="utf-8") as f:
-                existing = json.load(f)
-            if "last_updated" in existing:
-                old_dt = datetime.strptime(existing["last_updated"], "%Y-%m-%d")
-                if (datetime.utcnow() - old_dt).days < CACHE_MAX_AGE_DAYS:
-                    last_updated = existing["last_updated"]
-        except (json.JSONDecodeError, ValueError, OSError):
-            pass
-
+def save_party_cache(cache, last_updated):
+    """Saves members.json with its refresh timestamp."""
     payload = {
         "last_updated": last_updated,
         "members": cache,
@@ -174,45 +152,14 @@ def simplify(session, item, party_cache):
 
 def save_questions(existing):
     output = {
-        "last_updated": datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"),
+        "last_updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "questions": list(existing.values()),
     }
     with open(QUESTIONS_PATH, "w", encoding="utf-8") as f:
         json.dump(output, f, separators=(",", ":"))
 
 
-def main():
-    save_bank_holidays(session)
-    os.makedirs("data", exist_ok=True)
-    session = build_session()
-    bank_holidays = load_bank_holidays(session)
-
-    existing = {}
-    if os.path.exists(QUESTIONS_PATH):
-        with open(QUESTIONS_PATH, "r", encoding="utf-8") as f:
-            for row in json.load(f).get("questions", []):
-                existing[row["id"]] = row
-
-    party_cache = load_party_cache()
-
-    since = (datetime.utcnow() - timedelta(days=30)).strftime("%Y-%m-%d")
-
-    answered = fetch_pages(session, {"answeredWhenFrom": since}, max_pages=100)
-    for item in answered:
-        row = simplify(session, item, party_cache, bank_holidays)
-        if row["id"]:
-            existing[row["id"]] = row
-    save_questions(existing)
-    save_party_cache(party_cache)
-
-    unanswered = fetch_pages(session, {"answered": "Unanswered"}, max_pages=50)
-    for item in unanswered:
-        row = simplify(session, item, party_cache, bank_holidays)
-        if row["id"]:
-            existing[row["id"]] = row
-    save_questions(existing)
-    save_party_cache(party_cache)
-
-
-if __name__ == "__main__":
-    main()
+def month_ranges(days_back):
+    """Yields (start_str, end_str) tuples in 30-day chunks."""
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=days_back)
