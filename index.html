@@ -60,10 +60,17 @@
     document.getElementById('start-date').value = thirtyDaysAgo;
     document.getElementById('end-date').value = today;
 
+    function addDays(dateStr, days) {
+      const dt = new Date(dateStr + 'T00:00:00Z');
+      dt.setUTCDate(dt.getUTCDate() + days);
+      return dt.toISOString().slice(0, 10);
+    }
+
     function isOnTime(q) {
       if (!q.answered || !q.due) return false;
       if (q.named && q.holding) return false;
-      return q.answered <= q.due;
+      const adjustedDue = addDays(q.due, 1); // +1 calendar day test
+      return q.answered <= adjustedDue;
     }
 
     function render() {
