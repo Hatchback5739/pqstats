@@ -77,21 +77,46 @@
         (selectedDept === 'ALL' || q.dept === selectedDept)
       );
 
-      // 1. Department chart
+// 1. Department chart (sorted left to right by most questions answered)
       const byDept = {};
       answeredInRange.forEach(q => {
         byDept[q.dept] ??= { total: 0, onTime: 0 };
         byDept[q.dept].total++;
         if (isOnTime(q)) byDept[q.dept].onTime++;
       });
-      const deptLabels = Object.keys(byDept).sort((a, b) => byDept[b].total - byDept[a].total);
-      const deptPcts = deptLabels.map(d => Math.round((byDept[d].onTime / byDept[d].total) * 100));
+
+      const sortedDepts = Object.entries(byDept)
+        .map(([dept, s]) => ({
+          dept,
+          total: s.total,
+          onTime: s.onTime,
+          pct: Math.round((s.onTime / s.total) * 100)
+        }))
+        .sort((a, b) => b.total - a.total);
+
+      const deptLabels = sortedDepts.map(d => d.dept);
+      const deptPcts = sortedDepts.map(d => d.pct);
 
       if (deptChart) deptChart.destroy();
       deptChart = new Chart(document.getElementById('dept-chart'), {
         type: 'bar',
-        data: { labels: deptLabels, datasets: [{ label: '% Answered On Time', data: deptPcts }] },
-        options: { scales: { y: { min: 0, max: 100 } } }
+        data: {
+          labels: deptLabels,
+          datasets: [{ label: '% Answered On Time', data: deptPcts }]
+        },
+        options: {
+          scales: { y: { min: 0, max: 100 } },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                afterLabel: (ctx) => {
+                  const d = sortedDepts[ctx.dataIndex];
+                  return `${d.onTime} / ${d.total} answered on time`;
+                }
+              }
+            }
+          }
+        }
       });
 
       // 2. Minister table
