@@ -24,6 +24,7 @@ def build_session():
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
 
+
 def load_party_cache():
     """Loads members.json as (members_dict, last_updated_str)."""
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -41,6 +42,7 @@ def load_party_cache():
 
     return data, today_str
 
+
 def save_party_cache(cache, last_updated):
     """Saves members.json with its refresh timestamp."""
     payload = {
@@ -49,36 +51,35 @@ def save_party_cache(cache, last_updated):
     }
     with open(MEMBERS_CACHE_PATH, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
-    
-def get_party(session, member_obj, party_cache):
-    """Gets party name from inline field or Members API (cached in members.json)."""
-    if not member_obj:
-        return "Unknown"
 
-    party = member_obj.get("party")
-    if isinstance(party, dict):
-        return party.get("name") or "Unknown"
-    if isinstance(party, str) and party.strip():
-        return party.strip()
 
-    member_id = member_obj.get("id")
+def get_member_info(session, member_id, party_cache):
+    """Returns (name, party) for a member ID using members.json (or Members API fallback)."""
     if not member_id:
-        return "Unknown"
+        return "Unknown", "Unknown"
 
     key = str(member_id)
-    if key not in party_cache:
-        try:
-            r = session.get(f"{MEMBERS_API_URL}/{member_id}", timeout=20)
-            if r.status_code == 200:
-                val = r.json().get("value", {})
-                latest = val.get("latestParty") or {}
-                party_cache[key] = latest.get("name") or "Unknown"
-            else:
-                party_cache[key] = "Unknown"
-        except requests.RequestException:
-            party_cache[key] = "Unknown"
+    cached = party_cache.get(key)
 
-    return party_cache[key]
+    # Support {"name", "party"} format
+    if isinstance(cached, dict) and cached.get("name"):
+        return cached.get("name", "Unknown"), cached.get("party", "Unknown")
+
+    try:
+        r = session.get(f"{MEMBERS_API_URL}/{member_id}", timeout=20)
+        if r.status_code == 200:
+            val = r.json().get("value", {})
+            latest = val.get("latestParty") or {}
+            info = {
+                "name": val.get("nameDisplayAs") or "Unknown",
+                "party": latest.get("name") or "Unknown",
+            }
+            party_cache[key] = info
+            return info["name"], info["party"]
+    except requests.RequestException:
+        pass
+
+    return "Unknown", "Unknown"
 
 
 def fetch_pages(session, params, max_pages=100):
@@ -107,8 +108,11 @@ def fetch_pages(session, params, max_pages=100):
 
 def simplify(session, item, party_cache):
     v = item.get("value", {})
-    asking = v.get("askingMember") or {}
-    answering = v.get("answeringMember") or {}
+    asking_id = v.get("askingMemberId")
+    answering_id = v.get("answeringMemberId")
+
+    mp_name, mp_party = get_member_info(session, asking_id, party_cache)
+    minister_name, _ = get_member_info(session, answering_id, party_cache) if answering_id else (None, None)
 
     return {
         "id": v.get("id"),
@@ -116,9 +120,9 @@ def simplify(session, item, party_cache):
         "house": v.get("house") or "Commons",
         "dept": v.get("answeringBodyName") or "Unknown",
         "dept_id": v.get("answeringBodyId"),
-        "minister": answering.get("name") if answering else None,
-        "mp": asking.get("name") or "Unknown",
-        "party": get_party(session, asking, party_cache),
+        "minister": minister_name,
+        "mp": mp_name,
+        "party": mp_party,
         "heading": v.get("heading"),
         "named": bool(v.get("isNamedDay")),
         "holding": bool(v.get("answerIsHolding")),
