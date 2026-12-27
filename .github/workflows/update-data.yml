@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '0 2 * * *'
   workflow_dispatch:
+    inputs:
+      days_back:
+        description: 'Days of answered questions to fetch (e.g. 30 for normal, 365 for backfill)'
+        required: false
+        default: '30'
+        type: string
 
 permissions:
   contents: write
@@ -17,9 +23,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install requests
-      - run: python fetch_data.py
+      - name: Fetch API data
+        env:
+          DAYS_BACK: ${{ inputs.days_back || '30' }}
+        run: python fetch_data.py
       - run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add data/questions.json data/members.json data/bank_holidays.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update questions.json" && git push)
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update WPQ data" && git push)
