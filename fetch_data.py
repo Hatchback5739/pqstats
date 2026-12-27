@@ -8,11 +8,9 @@ from urllib3.util.retry import Retry
 
 API_URL = "https://questions-statements-api.parliament.uk/api/writtenquestions/questions"
 MEMBERS_API_URL = "https://members-api.parliament.uk/api/Members"
-BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 
 QUESTIONS_PATH = "data/questions.json"
 MEMBERS_CACHE_PATH = "data/members.json"
-BANK_HOLIDAYS_PATH = "data/bank_holidays.json"
 CACHE_MAX_AGE_DAYS = 28  # Refresh members.json every 4 weeks
 
 
@@ -26,21 +24,6 @@ def build_session():
     )
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
-
-
-def save_bank_holidays(session):
-    """Downloads England & Wales bank holidays to data/bank_holidays.json for the frontend."""
-    try:
-        r = session.get(BANK_HOLIDAYS_URL, timeout=20)
-        r.raise_for_status()
-        events = r.json().get("england-and-wales", {}).get("events", [])
-        dates = sorted({event["date"] for event in events if "date" in event})
-        with open(BANK_HOLIDAYS_PATH, "w", encoding="utf-8") as f:
-            json.dump(dates, f, separators=(",", ":"))
-    except requests.RequestException as e:
-        print(f"Warning: could not fetch bank holidays: {e}")
-        pass
-
 
 def load_party_cache():
     """Loads members.json and returns (members_dict, last_updated_str). Resets if >= 28 days old."""
@@ -174,7 +157,6 @@ def month_ranges(days_back):
 def main():
     os.makedirs("data", exist_ok=True)
     session = build_session()
-    save_bank_holidays(session)
 
     # Reads DAYS_BACK from GitHub Actions, safely defaulting to 30 if unset or empty
     days_back = int(os.environ.get("DAYS_BACK") or "30")
