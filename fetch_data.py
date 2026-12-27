@@ -13,6 +13,18 @@ BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 QUESTIONS_PATH = "data/questions.json"
 MEMBERS_CACHE_PATH = "data/members.json"
 CACHE_MAX_AGE_DAYS = 28  # Refresh members.json every 4 weeks
+BANK_HOLIDAYS_PATH = "data/bank_holidays.json"
+
+def save_bank_holidays(session):
+    try:
+        r = session.get("https://www.gov.uk/bank-holidays.json", timeout=20)
+        r.raise_for_status()
+        events = r.json().get("england-and-wales", {}).get("events", [])
+        dates = sorted({event["date"] for event in events if "date" in event})
+        with open(BANK_HOLIDAYS_PATH, "w", encoding="utf-8") as f:
+            json.dump(dates, f, separators=(",", ":"))
+    except requests.RequestException:
+        pass
 
 
 
@@ -37,35 +49,6 @@ def build_session():
     )
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
-
-
-def add_working_days(start_date_str, working_days, bank_holidays):
-    """Adds N working days (Mon-Fri, excluding bank holidays), starting the day after start_date_str."""
-    if not start_date_str:
-        return None
-    try:
-        dt = datetime.strptime(start_date_str, "%Y-%m-%d").date()
-    except ValueError:
-        return None
-
-    added = 0
-    while added < working_days:
-        dt += timedelta(days=1)  # Starts counting from the day after tabling
-        date_str = dt.strftime("%Y-%m-%d")
-        if dt.weekday() < 5 and date_str not in bank_holidays:
-            added += 1
-    return dt.strftime("%Y-%m-%d")
-
-
-def calculate_due_date(tabled_str, house, is_named_day, date_for_answer_str, bank_holidays):
-    """Uses Parliament's chosen dateForAnswer for Named Day; working-day rules otherwise."""
-    if is_named_day and date_for_answer_str:
-        return date_for_answer_str
-    if not tabled_str:
-        return None
-    if house == "Lords":
-        return add_working_days(tabled_str, 10, bank_holidays)
-    return add_working_days(tabled_str, 5, bank_holidays)
 
 
 def load_party_cache():
@@ -169,28 +152,22 @@ def fetch_pages(session, params, max_pages=100):
     return items
 
 
-def simplify(session, item, party_cache, bank_holidays):
+def simplify(session, item, party_cache):
     v = item.get("value", {})
     asking = v.get("askingMember") or {}
     answering = v.get("answeringMember") or {}
 
-    house = v.get("house") or "Commons"
-    is_named = bool(v.get("isNamedDay"))
-    tabled = (v.get("dateTabled") or "")[:10]
-    date_for_answer = (v.get("dateForAnswer") or "")[:10] or None
-    due = calculate_due_date(tabled, house, is_named, date_for_answer, bank_holidays)
-
     return {
         "id": v.get("id"),
-        "house": house,
+        "house": v.get("house") or "Commons",
         "dept": v.get("answeringBodyName") or "Unknown",
         "minister": answering.get("name") if answering else None,
         "mp": asking.get("name") or "Unknown",
         "party": get_party(session, asking, party_cache),
-        "named": is_named,
+        "named": bool(v.get("isNamedDay")),
         "holding": bool(v.get("answerIsHolding")),
-        "tabled": tabled,
-        "due": due,
+        "tabled": (v.get("dateTabled") or "")[:10],
+        "for_answer": (v.get("dateForAnswer") or "")[:10] or None,
         "answered": (v.get("dateAnswered") or "")[:10] or None,
     }
 
@@ -205,6 +182,7 @@ def save_questions(existing):
 
 
 def main():
+    save_bank_holidays(session)
     os.makedirs("data", exist_ok=True)
     session = build_session()
     bank_holidays = load_bank_holidays(session)
