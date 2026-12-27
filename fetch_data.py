@@ -11,7 +11,6 @@ MEMBERS_API_URL = "https://members-api.parliament.uk/api/Members"
 
 QUESTIONS_PATH = "data/questions.json"
 MEMBERS_CACHE_PATH = "data/members.json"
-CACHE_MAX_AGE_DAYS = 28  # Refresh members.json every 4 weeks
 
 
 def build_session():
@@ -26,7 +25,7 @@ def build_session():
     return session
 
 def load_party_cache():
-    """Loads members.json and returns (members_dict, last_updated_str). Resets if >= 28 days old."""
+    """Loads members.json as (members_dict, last_updated_str)."""
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if not os.path.exists(MEMBERS_CACHE_PATH):
         return {}, today_str
@@ -38,16 +37,9 @@ def load_party_cache():
         return {}, today_str
 
     if "members" in data and "last_updated" in data:
-        try:
-            last_dt = datetime.strptime(data["last_updated"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            if (datetime.now(timezone.utc) - last_dt).days >= CACHE_MAX_AGE_DAYS:
-                return {}, today_str
-            return data["members"], data["last_updated"]
-        except ValueError:
-            return {}, today_str
+        return data["members"], data["last_updated"]
 
     return data, today_str
-
 
 def save_party_cache(cache, last_updated):
     """Saves members.json with its refresh timestamp."""
@@ -57,8 +49,7 @@ def save_party_cache(cache, last_updated):
     }
     with open(MEMBERS_CACHE_PATH, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
-
-
+    
 def get_party(session, member_obj, party_cache):
     """Gets party name from inline field or Members API (cached in members.json)."""
     if not member_obj:
