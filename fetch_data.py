@@ -37,7 +37,8 @@ def save_bank_holidays(session):
         dates = sorted({event["date"] for event in events if "date" in event})
         with open(BANK_HOLIDAYS_PATH, "w", encoding="utf-8") as f:
             json.dump(dates, f, separators=(",", ":"))
-    except requests.RequestException:
+    except requests.RequestException as e:
+        print(f"Warning: could not fetch bank holidays: {e}")
         pass
 
 
