@@ -112,6 +112,7 @@ def simplify(session, item, party_cache):
 
     return {
         "id": v.get("id"),
+        "uin": v.get("uin"),
         "house": v.get("house") or "Commons",
         "dept": v.get("answeringBodyName") or "Unknown",
         "minister": answering.get("name") if answering else None,
