@@ -52,6 +52,17 @@ def fetch_current_house(session, house_id):
             break
         skip += take
 
+        for item in items:
+            val = item.get("value", {})
+            member_id = val.get("id")
+            if not member_id:
+                continue
+            latest_party = val.get("latestParty") or {}
+            members[str(member_id)] = {
+                "name": val.get("nameDisplayAs") or "Unknown",
+                "party": latest_party.get("name") or "Unknown",
+            }
+
     return members
 
 
