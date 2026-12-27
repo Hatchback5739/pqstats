@@ -164,6 +164,55 @@ def month_ranges(days_back):
     """Yields (start_str, end_str) tuples in 30-day chunks."""
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=days_back)
+    current = start
+    while current <= end:
+        chunk_end = min(current + timedelta(days=29), end)
+        yield current.strftime("%Y-%m-%d"), chunk_end.strftime("%Y-%m-%d")
+        current = chunk_end + timedelta(days=1)
+
+
+def main():
+    os.makedirs("data", exist_ok=True)
+    session = build_session()
+    save_bank_holidays(session)
+
+    # Reads DAYS_BACK from GitHub Actions, safely defaulting to 30 if unset or empty
+    days_back = int(os.environ.get("DAYS_BACK") or "30")
+
+    existing = {}
+    if os.path.exists(QUESTIONS_PATH):
+        try:
+            with open(QUESTIONS_PATH, "r", encoding="utf-8") as f:
+                for row in json.load(f).get("questions", []):
+                    existing[row["id"]] = row
+        except (json.JSONDecodeError, OSError):
+            existing = {}
+
+    party_cache, cache_last_updated = load_party_cache()
+
+    for start_date, end_date in month_ranges(days_back):
+        print(f"Fetching answered questions: {start_date} to {end_date}")
+        params = {
+            "answeredWhenFrom": start_date,
+            "answeredWhenTo": end_date,
+        }
+        answered = fetch_pages(session, params, max_pages=100)
+        for item in answered:
+            row = simplify(session, item, party_cache)
+            if row["id"]:
+                existing[row["id"]] = row
+        save_questions(existing)
+        save_party_cache(party_cache, cache_last_updated)
+
+    print("Fetching unanswered questions")
+    unanswered = fetch_pages(session, {"answered": "Unanswered"}, max_pages=50)
+    for item in unanswered:
+        row = simplify(session, item, party_cache)
+        if row["id"]:
+            existing[row["id"]] = row
+    save_questions(existing)
+    save_party_cache(party_cache, cache_last_updated)
+
 
 if __name__ == "__main__":
     main()
