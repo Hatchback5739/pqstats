@@ -8,11 +8,24 @@ from urllib3.util.retry import Retry
 
 API_URL = "https://questions-statements-api.parliament.uk/api/writtenquestions/questions"
 MEMBERS_API_URL = "https://members-api.parliament.uk/api/Members"
+BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 
 QUESTIONS_PATH = "data/questions.json"
 MEMBERS_CACHE_PATH = "data/members.json"
 CACHE_MAX_AGE_DAYS = 28  # Refresh members.json every 4 weeks
 
+
+
+
+def load_bank_holidays(session):
+    """Fetches official England & Wales bank holiday dates as a set of YYYY-MM-DD strings."""
+    try:
+        r = session.get(BANK_HOLIDAYS_URL, timeout=20)
+        r.raise_for_status()
+        events = r.json().get("england-and-wales", {}).get("events", [])
+        return {event["date"] for event in events if "date" in event}
+    except requests.RequestException:
+        return set()
 
 def build_session():
     session = requests.Session()
@@ -26,8 +39,8 @@ def build_session():
     return session
 
 
-def add_working_days(start_date_str, working_days):
-    """Adds N working days (Mon-Fri) to a YYYY-MM-DD date string."""
+def add_working_days(start_date_str, working_days, bank_holidays):
+    """Adds N working days (Mon-Fri, excluding bank holidays), starting the day after start_date_str."""
     if not start_date_str:
         return None
     try:
@@ -37,19 +50,20 @@ def add_working_days(start_date_str, working_days):
 
     added = 0
     while added < working_days:
-        dt += timedelta(days=1)
-        if dt.weekday() < 5:  # 0=Mon ... 4=Fri
+        dt += timedelta(days=1)  # Starts counting from the day after tabling
+        date_str = dt.strftime("%Y-%m-%d")
+        if dt.weekday() < 5 and date_str not in bank_holidays:
             added += 1
     return dt.strftime("%Y-%m-%d")
 
 
-def calculate_due_date(tabled_str, house, is_named_day):
+def calculate_due_date(tabled_str, house, is_named_day, bank_holidays):
     """Cabinet Office guidelines: 2 working days (Named Day), 5 (Commons Ordinary), 10 (Lords)."""
     if not tabled_str:
         return None
     if house == "Lords":
-        return add_working_days(tabled_str, 10)
-    return add_working_days(tabled_str, 2 if is_named_day else 5)
+        return add_working_days(tabled_str, 10, bank_holidays)
+    return add_working_days(tabled_str, 2 if is_named_day else 5, bank_holidays)
 
 
 def load_party_cache():
@@ -153,7 +167,7 @@ def fetch_pages(session, params, max_pages=100):
     return items
 
 
-def simplify(session, item, party_cache):
+def simplify(session, item, party_cache, bank_holidays):
     v = item.get("value", {})
     asking = v.get("askingMember") or {}
     answering = v.get("answeringMember") or {}
@@ -161,7 +175,7 @@ def simplify(session, item, party_cache):
     house = v.get("house") or "Commons"
     is_named = bool(v.get("isNamedDay"))
     tabled = (v.get("dateTabled") or "")[:10]
-    due = calculate_due_date(tabled, house, is_named)
+    due = calculate_due_date(tabled, house, is_named, bank_holidays)
 
     return {
         "id": v.get("id"),
@@ -187,20 +201,10 @@ def save_questions(existing):
         json.dump(output, f, separators=(",", ":"))
 
 
-def month_ranges(days_back=365):
-    """Yields (start_str, end_str) tuples in 30-day chunks covering the last year."""
-    end = datetime.utcnow().date()
-    start = end - timedelta(days=days_back)
-    current = start
-    while current <= end:
-        chunk_end = min(current + timedelta(days=29), end)
-        yield current.strftime("%Y-%m-%d"), chunk_end.strftime("%Y-%m-%d")
-        current = chunk_end + timedelta(days=1)
-
-
 def main():
     os.makedirs("data", exist_ok=True)
     session = build_session()
+    bank_holidays = load_bank_holidays(session)
 
     existing = {}
     if os.path.exists(QUESTIONS_PATH):
@@ -210,27 +214,19 @@ def main():
 
     party_cache = load_party_cache()
 
-    # Fetch answered questions in 30-day chunks so `skip` stays small and fast
-    for start_date, end_date in month_ranges(days_back=365):
-        print(f"Fetching answered questions: {start_date} to {end_date}")
-        params = {
-            "answeredWhenFrom": start_date,
-            "answeredWhenTo": end_date,
-        }
-        answered = fetch_pages(session, params, max_pages=100)
-        for item in answered:
-            row = simplify(session, item, party_cache)
-            if row["id"]:
-                existing[row["id"]] = row
-        # Save after every chunk so progress is preserved if anything fails
-        save_questions(existing)
-        save_party_cache(party_cache)
+    since = (datetime.utcnow() - timedelta(days=30)).strftime("%Y-%m-%d")
 
-    # Fetch currently unanswered questions (for the upcoming calendar)
-    print("Fetching unanswered questions")
+    answered = fetch_pages(session, {"answeredWhenFrom": since}, max_pages=100)
+    for item in answered:
+        row = simplify(session, item, party_cache, bank_holidays)
+        if row["id"]:
+            existing[row["id"]] = row
+    save_questions(existing)
+    save_party_cache(party_cache)
+
     unanswered = fetch_pages(session, {"answered": "Unanswered"}, max_pages=50)
     for item in unanswered:
-        row = simplify(session, item, party_cache)
+        row = simplify(session, item, party_cache, bank_holidays)
         if row["id"]:
             existing[row["id"]] = row
     save_questions(existing)
