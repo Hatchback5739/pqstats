@@ -125,7 +125,7 @@ function getDueDate(q) {
         (selectedDept === 'ALL' || q.dept === selectedDept)
       );
 
-      // 1. Department chart (sorted left to right by most questions answered)
+// 1. Department chart (sorted best to worst by % on time, tie-break by volume)
       const byDept = {};
       answeredInRange.forEach(q => {
         byDept[q.dept] ??= { total: 0, onTime: 0 };
@@ -140,22 +140,64 @@ function getDueDate(q) {
           onTime: s.onTime,
           pct: Math.round((s.onTime / s.total) * 100)
         }))
-        .sort((a, b) => b.total - a.total);
+        .sort((a, b) => b.pct - a.pct || b.total - a.total);
 
       if (deptChart) deptChart.destroy();
       deptChart = new Chart(document.getElementById('dept-chart'), {
         type: 'bar',
         data: {
           labels: sortedDepts.map(d => d.dept),
-          datasets: [{ label: '% Answered On Time', data: sortedDepts.map(d => d.pct) }]
+          datasets: [
+            {
+              label: '% Answered On Time',
+              type: 'line',
+              data: sortedDepts.map(d => d.pct),
+              yAxisID: 'yPct',
+              borderColor: '#1d4ed8',
+              backgroundColor: '#1d4ed8',
+              borderWidth: 2,
+              pointRadius: 4,
+              tension: 0.1,
+              order: 0
+            },
+            {
+              label: 'Questions Answered',
+              type: 'bar',
+              data: sortedDepts.map(d => d.total),
+              yAxisID: 'yCount',
+              backgroundColor: 'rgba(147, 197, 253, 0.7)',
+              borderColor: 'rgba(59, 130, 246, 0.8)',
+              borderWidth: 1,
+              order: 1
+            }
+          ]
         },
         options: {
-          scales: { y: { min: 0, max: 100 } },
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          scales: {
+            yPct: {
+              type: 'linear',
+              position: 'left',
+              min: 0,
+              max: 100,
+              title: { display: true, text: '% On Time' }
+            },
+            yCount: {
+              type: 'linear',
+              position: 'right',
+              beginAtZero: true,
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: 'Questions Answered' }
+            }
+          },
           plugins: {
             tooltip: {
               callbacks: {
-                afterLabel: (ctx) => {
-                  const d = sortedDepts[ctx.dataIndex];
+                afterBody: (items) => {
+                  const d = sortedDepts[items[0].dataIndex];
                   return `${d.onTime} / ${d.total} answered on time`;
                 }
               }
