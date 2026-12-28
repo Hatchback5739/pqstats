@@ -253,6 +253,7 @@ function getDueDate(q) {
       });
       document.getElementById('minister-body').innerHTML = Object.entries(byMin)
         .sort((a, b) => b[1].total - a[1].total)
+        .slice(0,15)
         .map(([m, s]) => `<tr><td>${m}</td><td>${s.total}</td><td>${s.onTime}</td><td>${Math.round(s.onTime / s.total * 100)}%</td></tr>`)
         .join('');
 
@@ -267,7 +268,7 @@ function getDueDate(q) {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 15)
         .map(([mp, count]) => {
-          const perDay = workingDays > 0 ? (count / workingDays).toFixed(2) : '—';
+          const perDay = workingDays > 0 ? (count / workingDays).toFixed(1) : '—';
           return `<tr><td>${mp}</td><td>${count}</td><td>${perDay}</td></tr>`;
         })
         .join('');
