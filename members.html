@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MPs and Lords - PQ Stats</title>
+  <meta name="description" content="Which MPs and Lords ask the most and fewest written questions this session.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="members">
+  <main id="main">
+    <h1>MPs and Lords</h1>
+    <p class="lead">Who asks the most and fewest written questions <span data-session></span>.</p>
+    <form class="filters" onsubmit="return false">
+      <label class="grow">Find an MP or Lord <input type="search" id="q" placeholder="Name, constituency or party" autocomplete="off"></label>
+    </form>
+    <div id="results" role="region" aria-label="Search results" aria-live="polite"></div>
+    <div id="leagues">
+      <div class="tabs" role="group" aria-label="House"><button type="button" data-house="1">MPs</button><button type="button" data-house="2">Lords</button></div>
+      <div id="longest"></div>
+      <div class="tabs" role="group" aria-label="Ranking"><button type="button" data-rank="most">Most questions</button><button type="button" data-rank="least">Fewest questions</button><button type="button" data-rank="gap">Longest without asking</button></div>
+      <div id="table"></div>
+      <p class="note">Rankings leave out anyone who has been a minister, Speaker or deputy speaker at any point this session. They still have profile pages.</p>
+    </div>
+  </main>
+</body>
+</html>

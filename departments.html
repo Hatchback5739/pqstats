@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Department league table - PQ Stats</title>
+  <meta name="description" content="Departments ranked by the share of written questions answered on time this session.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="departments">
+  <main id="main">
+    <h1>Department league table</h1>
+    <p class="lead">Ranked by the share of questions answered on time <span data-session></span>.</p>
+    <form class="filters" onsubmit="return false">
+      <label>Minimum questions answered
+        <select id="minimum"><option>0</option><option>50</option><option>100</option><option selected>200</option><option>500</option><option>1000</option><option>2000</option></select>
+      </label>
+    </form>
+    <p id="hidden-note" class="note" role="status"></p>
+    <div id="table"></div>
+    <p class="note">Select a star to keep a department at the top of the home page. Stars are saved in this browser only.</p>
+  </main>
+</body>
+</html>

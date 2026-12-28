@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minister league table - PQ Stats</title>
+  <meta name="description" content="Ministers ranked by the number of written questions answered this session.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="ministers">
+  <main id="main">
+    <h1>Minister league table</h1>
+    <p class="lead">Ministers who have answered the most questions <span data-session></span>.</p>
+    <form class="filters" onsubmit="return false">
+      <label>Department <select id="dept"><option value="0">All departments</option></select></label>
+    </form>
+    <div id="table"></div>
+    <p class="note">A minister who has left the role still appears for the questions they answered.</p>
+  </main>
+</body>
+</html>

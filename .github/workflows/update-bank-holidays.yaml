@@ -8,18 +8,25 @@ on:
 permissions:
   contents: write
 
+# The data workflows all push to main, so run them one at a time
+concurrency:
+  group: data
+
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # a queued run must start from the latest commit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install requests
       - run: python fetch_bank_holidays.py
+      - run: python build_site_data.py
       - run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add data/bank_holidays.json
+          git add data/
           git diff --quiet && git diff --staged --quiet || (git commit -m "Update bank_holidays.json" && git push)

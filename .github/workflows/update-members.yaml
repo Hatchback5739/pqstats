@@ -2,24 +2,31 @@ name: Update Members Cache
 
 on:
   schedule:
-    - cron: '0 4 1 * *'  # Runs at 04:00 UTC on the 1st of each month
+    - cron: '0 4 * * *'  # Daily; each run checks a few hundred members in rotation
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# The data workflows all push to main, so run them one at a time
+concurrency:
+  group: data
 
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # a queued run must start from the latest commit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install requests
       - run: python fetch_members.py
+      - run: python build_site_data.py
       - run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add data/members.json
+          git add data/
           git diff --quiet && git diff --staged --quiet || (git commit -m "Update members.json" && git push)

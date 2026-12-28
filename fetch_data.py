@@ -20,6 +20,8 @@ def build_session():
         backoff_factor=2,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET"],
+        # A rate-limited API can ask for an hour's wait; fail instead of hanging.
+        respect_retry_after_header=False,
     )
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
@@ -84,7 +86,7 @@ def get_member_info(session, member_id, party_cache):
 
 def fetch_pages(session, params, max_pages=100):
     items = []
-    take = 100
+    take = 500  # The API accepts up to 500 rows per page
     for page in range(max_pages):
         p = {**params, "take": take, "skip": page * take}
         for attempt in range(3):
@@ -103,6 +105,8 @@ def fetch_pages(session, params, max_pages=100):
         items.extend(results)
         if len(results) < take:
             break
+    else:
+        raise RuntimeError(f"More than {max_pages} pages for {params}; results would be truncated")
     return items
 
 
@@ -118,10 +122,12 @@ def simplify(session, item, party_cache):
         "id": v.get("id"),
         "uin": v.get("uin"),
         "house": v.get("house") or "Commons",
-        "dept": v.get("answeringBodyName") or "Unknown",
+        "dept": (v.get("answeringBodyName") or "Unknown").strip(),
         "dept_id": v.get("answeringBodyId"),
         "minister": minister_name,
+        "minister_id": answering_id,
         "mp": mp_name,
+        "mp_id": asking_id,
         "party": mp_party,
         "heading": v.get("heading"),
         "named": bool(v.get("isNamedDay")),
@@ -132,6 +138,25 @@ def simplify(session, item, party_cache):
         "for_answer": (v.get("dateForAnswer") or "")[:10] or None,
         "answered": (v.get("dateAnswered") or "")[:10] or None,
     }
+
+
+def upsert(existing, row):
+    """Stores a fresh row, keeping known names if a member lookup failed this time."""
+    if not row["id"]:
+        return
+    old = existing.get(row["id"], {})
+    for field in ("mp", "party", "minister"):
+        if row[field] == "Unknown" and old.get(field):
+            row[field] = old[field]
+    existing[row["id"]] = row
+
+
+def mark_lapsed(existing, open_ids):
+    """Flags questions we hold as unanswered that Parliament no longer lists as open
+    (withdrawn, or fell when a session ended), so they don't show as overdue forever."""
+    for row in existing.values():
+        if not row["answered"] and row["id"] not in open_ids:
+            row["lapsed"] = True
 
 
 def save_questions(existing):
@@ -181,8 +206,7 @@ def main():
         answered = fetch_pages(session, params, max_pages=100)
         for item in answered:
             row = simplify(session, item, party_cache)
-            if row["id"]:
-                existing[row["id"]] = row
+            upsert(existing, row)
         save_questions(existing)
         save_party_cache(party_cache, cache_last_updated)
 
@@ -190,8 +214,9 @@ def main():
     unanswered = fetch_pages(session, {"answered": "Unanswered"}, max_pages=50)
     for item in unanswered:
         row = simplify(session, item, party_cache)
-        if row["id"]:
-            existing[row["id"]] = row
+        upsert(existing, row)
+    if unanswered:
+        mark_lapsed(existing, {item.get("value", {}).get("id") for item in unanswered})
     save_questions(existing)
     save_party_cache(party_cache, cache_last_updated)
 
