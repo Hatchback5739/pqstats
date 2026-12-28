@@ -56,20 +56,23 @@
     let deptChart = null;
     let calendar = null;
     const EXCLUDED_DEPTS = new Set([
-  "Women and Equalities",
-  "Northern Ireland Office",
-  "Church Commissioners",
-  "Wales Office",
-  "Attorney General's Office",
-  "Scotland Office",
-  "House of Commons Commission",
-  "Restoration and Renewal Client Board",
-  "The Senior Deputy Speaker",
-  "Leader of the House",
-  "Speaker's Committee on the Electoral Commission",
-  "Leader of the House of Lords"
-]);
-
+      "Cabinet Office",
+      "Women and Equalities",
+      "Northern Ireland Office",
+      "Church Commissioners",
+      "Wales Office",
+      "Attorney General",
+      "Attorney General's Office",
+      "Scotland Office",
+      "House of Commons Commission",
+      "Restoration and Renewal Client Board",
+      "The Senior Deputy Speaker",
+      "Leader of the House",
+      "Speaker's Committee on the Electoral Commission",
+      "Speaker's Committee for the Independent Parliamentary Standards Authority",
+      "Public Accounts Commission",
+      "Leader of the House of Lords"
+    ]);
 // Default date range: last 7 complete days (ending yesterday)
     const now = new Date();
     const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
@@ -252,27 +255,27 @@ function getDueDate(q) {
       calendar.render();
     }
 
-   Promise.all([
-  fetch('data/questions.json').then(r => r.json()),
-  fetch('data/bank_holidays.json').then(r => r.ok ? r.json() : [])
-]).then(([data, holidays]) => {
-  bankHolidays = new Set(holidays);
-  allQuestions = data.questions
-    .filter(q => !EXCLUDED_DEPTS.has(q.dept))
-    .map(q => ({
-      ...q,
-      _due: getDueDate(q) // Pre-compute once for faster filtering
-    }));
-  document.getElementById('updated').textContent = `Last updated: ${data.last_updated}`;
+Promise.all([
+      fetch('data/questions.json').then(r => r.json()),
+      fetch('data/bank_holidays.json').then(r => r.ok ? r.json() : [])
+    ]).then(([data, holidays]) => {
+      bankHolidays = new Set(holidays);
+      allQuestions = data.questions
+        .filter(q => !EXCLUDED_DEPTS.has(q.dept))
+        .map(q => ({
+          ...q,
+          _due: getDueDate(q)
+        }));
+      document.getElementById('updated').textContent = `Last updated: ${data.last_updated}`;
 
-  const depts = [...new Set(allQuestions.map(q => q.dept))].sort();
-  const select = document.getElementById('dept-filter');
-  depts.forEach(d => {
-    const opt = document.createElement('option');
-    opt.value = d;
-    opt.textContent = d;
-    select.appendChild(opt);
-  });
+      const depts = [...new Set(allQuestions.map(q => q.dept))].sort();
+      const select = document.getElementById('dept-filter');
+      depts.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = d;
+        select.appendChild(opt);
+      });
 
       ['start-date', 'end-date', 'dept-filter'].forEach(id =>
         document.getElementById(id).addEventListener('change', render)
