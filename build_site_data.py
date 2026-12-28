@@ -4,8 +4,9 @@ Makes no network calls. All due-date and on-time rules live here.
 """
 import json
 import os
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import date, timedelta
+import store
 
 OUT_DIR = "data/site"
 EPOCH = date(2020, 1, 1)  # Dates are shipped as day offsets from this
@@ -73,9 +74,8 @@ def main():
     config = load("config.json")
     session_start = config["session_start"]
     holidays = set(load("data/bank_holidays.json"))
-    source = load("data/questions.json")
     cached = load("data/members.json")["members"]
-    questions = [q for q in source["questions"] if not q.get("withdrawn")]
+    questions = [q for q in store.load_questions().values() if not q.get("withdrawn")]
     questions.sort(key=lambda q: (q["answered"] or "9999", q["id"]))
 
     dept_names = {}
@@ -102,30 +102,30 @@ def main():
             cached[str(stand_ins[name])] = {"name": name, "party": party, "house": 2 if house == "Lords" else 1}
         return stand_ins[name]
 
-    cols = {k: [] for k in "taudmpf"}
-    asked, by_dept, latest = Counter(), defaultdict(Counter), {}
-    answered, on_time_count, seen = Counter(), Counter(), set()
+    # Most visits only need this session, so older questions go in a file loaded on demand
+    recent, archive = ({k: [] for k in "taudmpf"} for _ in range(2))
+    asked, answered, latest, seen = Counter(), Counter(), {}, set()
     for q in questions:
         due = due_date(q, holidays)
         dept = q.get("dept_id") or dept_ids.get(q["dept"].strip(), 0)
         mp = person(q.get("mp_id"), q["mp"], q["party"], q["house"])
         minister = person(q.get("minister_id"), q["minister"], None, q["house"])
         flags = (ON_TIME if is_on_time(q, due) else 0) | (OPEN if not q["answered"] and not q.get("lapsed") else 0)
+        old = not flags & OPEN and q["tabled"] < session_start and (q["answered"] or "") < session_start
+        cols = archive if old else recent
         for key, value in zip("taudmpf", (offset(q["tabled"]), offset(q["answered"]), offset(due), dept, minister, mp, flags)):
             cols[key].append(value)
         seen.update((mp, minister))
         latest[mp] = max(latest.get(mp, ""), q["tabled"])
         if q["tabled"] >= session_start:
             asked[mp] += 1
-            by_dept[mp][dept] += 1
         if (q["answered"] or "") >= session_start and minister:
             answered[minister] += 1
-            on_time_count[minister] += flags & ON_TIME
 
     members = []
     for key, m in cached.items():
         i = int(key)
-        if not isinstance(m, dict) or not m.get("name") or not (m.get("current", True) or i in seen):
+        if not isinstance(m, dict) or not m.get("name") or not (m.get("current", False) or i in seen):
             continue
         members.append({
             "id": i,
@@ -135,7 +135,7 @@ def main():
             "house": m.get("house"),
             "seat": m.get("seat"),
             "since": m.get("since"),
-            "current": i > 0 and m.get("current", True),
+            "current": i > 0 and m.get("current", False),
             "status": m.get("status"),
             "office": office(m, session_start),
             "posts_known": "posts_checked" in m,
@@ -143,17 +143,17 @@ def main():
             "last": latest.get(i) or m.get("last_asked"),
             # False until we know that "no last question" really means none on record
             "last_known": i in latest or "asked_checked" in m,
-            "depts": by_dept[i].most_common(),
             "answered": answered[i],
-            "on_time": on_time_count[i],
+            "minister_now": any(not p["end"] and "Speaker" not in p["name"] for p in m.get("posts") or []),
         })
     members.sort(key=lambda m: m["sort"])
 
     successors = {int(k): v for k, v in config["successors"].items()}
     dump("meta.json", {
-        "last_updated": source["last_updated"],
+        "last_updated": store.last_updated(),
         "session_start": session_start,
-        "data_from": min(q["answered"] for q in questions if q["answered"]),
+        "last_session_start": config["last_session_start"],
+        "data_from": min(q["tabled"] for q in questions),
         "epoch": EPOCH.isoformat(),
         "holidays": sorted(holidays),
         "depts": [{
@@ -163,7 +163,8 @@ def main():
         } for i, name in sorted(dept_names.items(), key=lambda x: x[1])],
     })
     dump("members.json", members)
-    dump("questions.json", cols)
+    dump("questions.json", recent)
+    dump("archive.json", archive)
     print(f"Built {len(questions)} questions, {len(members)} members, {len(dept_names)} departments")
 
 

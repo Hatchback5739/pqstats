@@ -10,11 +10,11 @@ import os
 import time
 from datetime import datetime, timezone
 import requests
+import store
 
 MEMBERS_API = "https://members-api.parliament.uk/api"
 QUESTIONS_API = "https://questions-statements-api.parliament.uk/api/writtenquestions/questions"
 MEMBERS_CACHE_PATH = "data/members.json"
-QUESTIONS_PATH = "data/questions.json"
 CONFIG_PATH = "config.json"
 
 LOOKUP_BUDGET = int(os.environ.get("LOOKUP_BUDGET") or "300")
@@ -129,7 +129,7 @@ def main():
     save(members, today)
 
     asked_any, asked_session, answered_session = set(), set(), set()
-    for q in load_json(QUESTIONS_PATH, {}).get("questions", []):
+    for q in store.load_questions().values():
         asker = str(q.get("mp_id"))
         asked_any.add(asker)
         if q["tabled"] >= session_start:

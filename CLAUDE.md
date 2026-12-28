@@ -28,7 +28,7 @@ Data flows one way: public APIs → fetch scripts run by GitHub Actions → `dat
 
 | Script | Schedule (UTC) | Output |
 | --- | --- | --- |
-| `fetch_data.py` | daily 02:00 | `questions.json`, and adds to `members.json` |
+| `fetch_data.py` | daily 02:00 | `questions/YYYY.json`, and adds to `members.json` |
 | `fetch_members.py` | daily 04:00 | `members.json` |
 | `fetch_bank_holidays.py` | 1 Jan and 1 Jul | `bank_holidays.json` (England and Wales dates) |
 
@@ -36,8 +36,8 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 
 ### Data updates (`fetch_data.py`)
 
-- `questions.json` is an upsert keyed on question `id`: answered questions from the last `DAYS_BACK` days, then all currently unanswered ones. Rows are never deleted; ones Parliament no longer lists as open are flagged `lapsed`.
-- Rows are only refreshed when refetched. Adding or changing a field in `simplify()` therefore needs a backfill run with a large `DAYS_BACK` to reach older rows, so don't assume every key is present.
+- `store.py` reads and writes the raw questions, split into one file per year tabled because GitHub rejects files over 100 MB. It is an upsert keyed on question `id`: answered questions from the last `DAYS_BACK` days, then all currently unanswered ones. Rows are never deleted; ones Parliament no longer lists as open are flagged `lapsed`.
+- Rows are only refreshed when refetched. Adding or changing a field in `simplify()` therefore needs a backfill run to reach older rows (a large `DAYS_BACK`, or `TABLED_FROM`/`TABLED_TO` to go by date tabled, which also finds questions never answered), so don't assume every key is present.
 - `fetch_pages` raises if it reaches `max_pages` (500 rows per page), which is why answered questions are fetched in 30-day chunks.
 - Member names and parties are copied into each question row at fetch time, with `members.json` as the lookup cache and the Members API as fallback.
 
@@ -49,9 +49,10 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 ### Rules (`build_site_data.py`, `config.json`)
 
 - All due-date and on-time rules are in `due_date()` and `is_on_time()`. A holding answer to a named day question counts as late. If a rule changes, update `about.html` too, which describes them to readers.
-- `config.json` holds `session_start`, which must be updated for each new parliamentary session, and `successors`, which links replaced departments to new ones by ID. Departments are identified by ID, as names change.
-- `office` marks anyone who was a minister, Speaker or deputy during the session; they are left out of member rankings.
-- `data/site/questions.json` is columnar to keep it small: `t` tabled, `a` answered, `u` due (days since `meta.epoch`), `d` department, `m` minister, `p` asking member, `f` bit flags.
+- `config.json` holds `session_start` and `last_session_start`, which must be updated for each new parliamentary session, and `successors`, which links replaced departments to new ones by ID. Departments are identified by ID, as names change.
+- `office` marks anyone who was a minister, Speaker or deputy during the session; they are left out of every table of who asks most or least.
+- Unanswered questions have no minister in Parliament's data, so a minister's calendar shows their recent departments' questions.
+- `data/site/questions.json` (this session, plus anything open) and `archive.json` (older, loaded only when the chosen dates need it) are columnar to keep them small: `t` tabled, `a` answered, `u` due (days since `meta.epoch`), `d` department, `m` minister, `p` asking member, `f` bit flags.
 
 ### Front end (`assets/app.js`)
 
@@ -59,6 +60,7 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 - Departments and ministers are measured by answered date, members by tabled date, except the overview page's member table, which uses answered date.
 - Favourites are department IDs in `localStorage`.
 - Escape data with `esc()` before putting it in HTML.
-- FullCalendar loads from a CDN on the overview page only.
+- Shortened tables show `TOP` rows.
+- FullCalendar and Chart.js load from a CDN, only on the pages that use them. The department chart is dual-axis at the owner's request.
 
-`data/questions.json` is a single-line file of over 30 MB: inspect it with a Python one-liner rather than reading or grepping it.
+The raw question files are tens of MB: inspect them with a Python one-liner rather than reading or grepping them.

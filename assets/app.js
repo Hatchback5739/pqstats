@@ -1,6 +1,9 @@
 'use strict';
 const REPO = 'https://github.com/Hatchback5739/pqstats';
 const ON_TIME = 1, OPEN = 2; // bit flags set by build_site_data.py
+const TOP = 10; // rows shown in every shortened table
+const AI_REPORT = 'https://publications.parliament.uk/pa/cm5902/cmselect/cmproced/49/report.html';
+const PIE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const RECORDS_FROM = '2014-06-04'; // Parliament's API holds nothing usable before June 2014
 
 const $ = s => document.querySelector(s);
@@ -10,6 +13,12 @@ const plural = (n, word) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 const percent = (a, b) => b ? Math.round(a / b * 100) : 0;
 const longDate = iso => iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
 const getJson = name => fetch(`data/site/${name}.json`, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(name); return r.json(); });
+let recentQuestions, allQuestions;
+const loadRecent = () => recentQuestions ??= getJson('questions');
+const loadAll = () => allQuestions ??= Promise.all([getJson('archive'), loadRecent()]).then(([old, now]) =>
+  Object.fromEntries(Object.keys(now).map(k => [k, old[k].concat(now[k])])));
+// The older file is only fetched when the dates chosen need it
+const loadSince = iso => iso < meta.session_start ? loadAll() : loadRecent();
 const param = k => new URLSearchParams(location.search).get(k);
 const houseName = h => h === 2 ? 'Lords' : 'Commons';
 const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f’']/g, '').toLowerCase();
@@ -100,6 +109,8 @@ const byRate = (a, b) => b.onTime / b.total - a.onTime / a.total || b.total - a.
 const byTotal = (a, b) => b.total - a.total;
 const answeredThisSession = q => { const s = toDay(meta.session_start); return i => q.a[i] !== null && q.a[i] >= s; };
 // Others answer too (e.g. the Church Commissioners). Anyone whose posts haven't been checked yet stays in.
+// Office holders are left out of the statistics for questions asked
+const isBackbencher = s => !byId.get(s.id).office;
 const isMinister = s => { const m = byId.get(s.id); return m.office === 'Minister' || !m.posts_known; };
 
 const rank = ['Rank', (r, i) => i + 1, 'num'];
@@ -132,10 +143,43 @@ function fillDepartments(select) {
   select.insertAdjacentHTML('beforeend', meta.depts.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join(''));
 }
 
+const askerCol = ['Member', r => `${memberLink(r.id)}<small>${esc(byId.get(r.id)?.party)}</small>`];
+
+function dueCalendar(element) {
+  const calendar = new FullCalendar.Calendar(element, { initialView: 'dayGridMonth', firstDay: 1, height: 'auto', locale: 'en-gb', buttonText: { today: 'Today' } });
+  calendar.render();
+  return (q, keep) => {
+    const due = new Map();
+    for (let i = 0; i < q.t.length; i++) {
+      if (q.f[i] & OPEN && q.u[i] !== null && keep(i)) due.set(q.u[i], (due.get(q.u[i]) || 0) + 1);
+    }
+    calendar.removeAllEvents();
+    calendar.addEventSource([...due].map(([day, n]) => ({ title: `${n} due`, start: toIso(day) })));
+  };
+}
+
+// Buttons and a date box that choose a start date. choices: [[label, iso], ...]; the first is the default.
+function startFilter(element, choices, onChange) {
+  element.className = 'filters';
+  element.innerHTML = `<div class="tabs" role="group" aria-label="Start date">${choices.map(([label], i) => `<button type="button" data-choice="${i}">${label}</button>`).join('')}</div>
+    <label>Start date <input type="date" min="${meta.data_from}" max="${todayIso}"></label>`;
+  const input = element.querySelector('input'), buttons = element.querySelectorAll('button');
+  let latest = 0;
+  async function choose(iso, picked) {
+    buttons.forEach((b, i) => b.setAttribute('aria-pressed', i === picked));
+    const request = ++latest, q = await loadSince(iso);
+    if (request === latest) onChange(q, iso); // ignore a slow load that has been overtaken
+  }
+  buttons.forEach((b, i) => b.addEventListener('click', () => { input.value = choices[i][1]; choose(choices[i][1], i); }));
+  input.addEventListener('change', () => { if (input.value && input.checkValidity()) choose(input.value, -1); });
+  input.value = choices[0][1];
+  return choose(choices[0][1], 0);
+}
+
 // ---------- pages ----------
 const pages = {
   async home() {
-    const q = await getJson('questions');
+    const q = await loadRecent();
     const now = Date.parse(todayIso), iso = days => new Date(now - days * 864e5).toISOString().slice(0, 10);
     const from = $('#from'), to = $('#to'), dept = $('#dept'), holidays = new Set(meta.holidays);
     from.value = iso(7); to.value = iso(1);
@@ -151,8 +195,7 @@ const pages = {
       }).join('');
     }
 
-    const calendar = new FullCalendar.Calendar($('#calendar'), { initialView: 'dayGridMonth', firstDay: 1, height: 'auto', locale: 'en-gb', buttonText: { today: 'Today' } });
-    calendar.render();
+    const showDue = dueCalendar($('#calendar'));
 
     function workingDays(a, b) {
       let n = 0;
@@ -162,25 +205,23 @@ const pages = {
       }
       return n;
     }
-    function render() {
+    let latest = 0;
+    async function render() {
       if (!from.value || !to.value) return;
+      const request = ++latest, q = await loadSince(from.value);
+      if (request !== latest) return;
       const a = toDay(from.value), b = toDay(to.value), d = +dept.value;
       const keep = i => q.a[i] !== null && q.a[i] >= a && q.a[i] <= b && (!d || q.d[i] === d);
       $('#dept-table').innerHTML = table('Answered on time, by department', [['Department', r => deptLink(r.id)], answeredCol, rateCol],
         tally(q, 'd', keep).sort(byRate), 'No questions were answered in these dates.');
       $('#minister-table').innerHTML = table('Ministers answering most', [['Minister', r => memberLink(r.id)], answeredCol, rateCol],
-        tally(q, 'm', keep).filter(isMinister).sort(byTotal).slice(0, 15), 'No questions were answered in these dates.');
+        tally(q, 'm', keep).filter(isMinister).sort(byTotal).slice(0, TOP), 'No questions were answered in these dates.');
       const days = workingDays(a, b);
-      $('#mp-table').innerHTML = table('Members asking most', [['Member', r => `${memberLink(r.id)}<small>${esc(byId.get(r.id)?.party)}</small>`],
+      $('#mp-table').innerHTML = table('Members asking most', [askerCol,
         ['Questions', r => num(r.total), 'num'], ['Per working day', r => days ? (r.total / days).toFixed(1) : '-', 'num']],
-        tally(q, 'p', keep).sort(byTotal).slice(0, 15), 'No questions were answered in these dates.');
+        tally(q, 'p', keep).filter(isBackbencher).sort(byTotal).slice(0, TOP), 'No questions were answered in these dates.');
 
-      const due = new Map();
-      for (let i = 0; i < q.t.length; i++) {
-        if (q.f[i] & OPEN && q.u[i] !== null && (!d || q.d[i] === d)) due.set(q.u[i], (due.get(q.u[i]) || 0) + 1);
-      }
-      calendar.removeAllEvents();
-      calendar.addEventSource([...due].map(([day, n]) => ({ title: `${n} due`, start: toIso(day) })));
+      showDue(q, i => !d || q.d[i] === d);
     }
     $('#this-session').addEventListener('click', () => { from.value = meta.session_start; to.value = iso(1); render(); });
     [from, to, dept].forEach(el => el.addEventListener('change', render));
@@ -188,7 +229,7 @@ const pages = {
   },
 
   async departments() {
-    const q = await getJson('questions');
+    const q = await loadRecent();
     const all = tally(q, 'd', answeredThisSession(q)).sort(byRate);
     const minimum = $('#minimum');
     function render() {
@@ -206,21 +247,15 @@ const pages = {
     const id = +param('id'), d = deptById.get(id);
     if (!d) return missing('Department not found', 'departments.html', 'See all departments');
     document.title = `${d.name} - PQ Stats`;
-    const q = await getJson('questions');
+    const q = await loadRecent();
     const session = answeredThisSession(q), today = toDay(todayIso), start = toDay(meta.session_start);
     const league = tally(q, 'd', session).filter(s => s.total >= 200).sort(byRate);
     const mine = tally(q, 'd', i => q.d[i] === id && session(i))[0] || { total: 0, onTime: 0 };
     const place = league.findIndex(s => s.id === id);
     let open = 0, overdue = 0;
-    const months = new Map();
     for (let i = 0; i < q.t.length; i++) {
       if (q.d[i] !== id) continue;
       if (q.f[i] & OPEN) { open++; if (q.u[i] !== null && q.u[i] < today) overdue++; }
-      if (q.a[i] === null) continue;
-      const key = toIso(q.a[i]).slice(0, 7);
-      if (key < meta.data_from.slice(0, 7) || key === meta.data_from.slice(0, 7) && meta.data_from.slice(8) > '07') continue; // skip a part month
-      const m = months.get(key) || { key, total: 0, onTime: 0 };
-      m.total++; m.onTime += q.f[i] & ON_TIME; months.set(key, m);
     }
     const related = (ids, text) => ids.length ? `<p>${text} ${ids.map(deptLink).join(', ')}.</p>` : '';
     const card = (value, text) => `<div class="card"><strong>${value}</strong>${text}</div>`;
@@ -235,16 +270,51 @@ const pages = {
         ${card(num(open), `waiting for an answer, ${num(overdue)} overdue`)}
         ${place >= 0 ? card(`${place + 1} of ${league.length}`, 'in the <a href="departments.html">league table</a>') : card('-', 'Not ranked: fewer than 200 answers')}
       </div>
-      <h2>Answered on time, by month</h2>
-      ${table('Answered on time, by month', [['Month', r => new Date(r.key + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })], answeredCol, rateCol], [...months.values()].sort((a, b) => a.key < b.key ? 1 : -1), 'No questions answered yet.')}
+      <h2>Questions answered and on-time rate, by month</h2>
+      <div id="period"></div>
+      <div class="chart"><canvas id="months" role="img" aria-label="Questions answered each month as columns, with the share answered on time as a line. The same figures are in the table below."></canvas></div>
+      <details><summary>Show these figures as a table</summary><div id="month-table"></div></details>
       <div class="columns">
-        <section><h2>Ministers answering most</h2>${table('Ministers answering most', [['Minister', r => memberLink(r.id)], answeredCol, rateCol], tally(q, 'm', i => q.d[i] === id && session(i)).filter(isMinister).sort(byTotal).slice(0, 10), 'No answers from ministers this session.')}</section>
-        <section><h2>Members asking most</h2>${table('Members asking most', [['Member', r => `${memberLink(r.id)}<small>${esc(byId.get(r.id)?.party)}</small>`], ['Questions', r => num(r.total), 'num']], tally(q, 'p', i => q.d[i] === id && q.t[i] >= start).sort(byTotal).slice(0, 10), 'No questions this session.')}</section>
+        <section><h2>Ministers answering most</h2>${table('Ministers answering most', [['Minister', r => memberLink(r.id)], answeredCol, rateCol], tally(q, 'm', i => q.d[i] === id && session(i)).filter(isMinister).sort(byTotal).slice(0, TOP), 'No answers from ministers this session.')}</section>
+        <section><h2>Members asking most</h2>${table('Members asking most', [askerCol, ['Questions', r => num(r.total), 'num']], tally(q, 'p', i => q.d[i] === id && q.t[i] >= start).filter(isBackbencher).sort(byTotal).slice(0, TOP), 'No questions this session.')}</section>
       </div>`;
+
+    let chart;
+    await startFilter($('#period'), [['Current session', meta.session_start], ['Since start of last session', meta.last_session_start], ['All data', meta.data_from]], (q, iso) => {
+      const months = new Map(), from = toDay(iso);
+      for (let i = 0; i < q.t.length; i++) {
+        if (q.d[i] !== id || q.a[i] === null || q.a[i] < from) continue;
+        const key = toIso(q.a[i]).slice(0, 7), m = months.get(key) || { key, total: 0, onTime: 0 };
+        m.total++; m.onTime += q.f[i] & ON_TIME; months.set(key, m);
+      }
+      const rows = [...months.values()].sort((a, b) => a.key < b.key ? -1 : 1);
+      const monthName = (key, month) => new Date(key + '-01').toLocaleDateString('en-GB', { month, year: 'numeric', timeZone: 'UTC' });
+      $('#month-table').innerHTML = table('Answered on time, by month', [['Month', r => monthName(r.key, 'long')], answeredCol, rateCol], rows, 'No questions answered in these dates.');
+      chart?.destroy();
+      chart = new Chart($('#months'), {
+        data: {
+          labels: rows.map(r => monthName(r.key, 'short')),
+          datasets: [
+            { type: 'line', label: '% answered on time', data: rows.map(r => percent(r.onTime, r.total)), yAxisID: 'rate', borderColor: '#d4500c', backgroundColor: '#d4500c', borderWidth: 2, pointRadius: 4, pointBorderColor: '#fff' },
+            { type: 'bar', label: 'Questions answered', data: rows.map(r => r.total), yAxisID: 'count', backgroundColor: '#a79fd4', borderRadius: { topLeft: 4, topRight: 4 }, maxBarThickness: 48 },
+          ],
+        },
+        options: {
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { grid: { display: false } },
+            count: { position: 'left', beginAtZero: true, title: { display: true, text: 'Questions answered' }, ticks: { precision: 0 } },
+            rate: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: '% answered on time' }, ticks: { callback: v => v + '%' } },
+          },
+          plugins: { tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'rate' ? ` ${c.parsed.y}% answered on time` : ` ${plural(c.parsed.y, 'question')} answered` } } },
+        },
+      });
+    });
   },
 
   async ministers() {
-    const q = await getJson('questions'), session = answeredThisSession(q), dept = $('#dept');
+    const q = await loadRecent(), session = answeredThisSession(q), dept = $('#dept');
     fillDepartments(dept);
     const render = () => {
       const d = +dept.value;
@@ -276,14 +346,17 @@ const pages = {
       const checking = state.rank !== 'most' && waiting ? `<p class="note">We are still looking up the last question for ${plural(waiting, 'member')}, so this order may change.</p>` : '';
       const rows = state.rank === 'gap' ? known : [...pool].sort(state.rank === 'most' ? (a, b) => b.asked - a.asked || byGap(b, a) : (a, b) => a.asked - b.asked || byGap(a, b));
       const none = pool.filter(m => !m.asked).length;
-      $('#table').innerHTML = checking + (state.rank === 'least' ? `<p class="note">${num(none)} of ${num(pool.length)} have asked nothing this session. Ties are ordered by how long ago they last asked.</p>` : '')
-        + table('Member rankings', [rank, nameCol, ['Questions this session', m => num(m.asked), 'num'], ['Last question', lastText]], rows.slice(0, 50));
+      const disclaimer = state.rank === 'most' ? '' : `<div class="notice"><p>This only counts written questions, which are just one way ${state.house === 1 ? 'an MP' : 'a Lord'} can contribute in Parliament. It does not show who is working hardest or doing their job best.</p>
+        <p>Asking more is not always better. A 2026 <a href="${AI_REPORT}">Procedure Committee report</a> looks at the sharp rise in written questions, including suggestions that MPs are using AI to write them.</p></div>`;
+      $('#table').innerHTML = disclaimer + checking + (state.rank === 'least' ? `<p class="note">${num(none)} of ${num(pool.length)} have asked nothing this session. Ties are ordered by how long ago they last asked.</p>` : '')
+        + table('Member rankings', [rank, nameCol, ['Questions this session', m => num(m.asked), 'num'], ['Last question', lastText]], rows.slice(0, TOP));
     }
+    let showing = TOP;
     function search() {
       const text = input.value.trim(), found = searchMembers(text);
       $('#leagues').hidden = !!text;
-      $('#results').innerHTML = !text ? '' : `<p>${plural(found.length, 'result')}${found.length > 50 ? ', showing the first 50' : ''}</p>` + (found.length ? table('Search results',
-        [['Member', m => `${memberLink(m.id)}<small>${describe(m)}</small>`], ['House', m => houseName(m.house) + (m.current ? '' : ' (former)')], ['Questions this session', m => num(m.asked), 'num']], found.slice(0, 50)) : '');
+      $('#results').innerHTML = !text ? '' : `<p>${plural(found.length, 'result')}${found.length > showing ? `, showing the first ${showing}` : ''}</p>` + (found.length ? table('Search results',
+        [['Member', m => `${memberLink(m.id)}<small>${describe(m)}</small>`], ['House', m => houseName(m.house) + (m.current ? '' : ' (former)')], ['Questions this session', m => num(m.asked), 'num']], found.slice(0, showing)) : '') + (found.length > showing ? '<p><button type="button" id="more">Show more</button></p>' : '');
       history.replaceState(null, '', text ? `?q=${encodeURIComponent(text)}` : location.pathname);
     }
     $('#leagues').addEventListener('click', e => {
@@ -292,39 +365,93 @@ const pages = {
       if (b.dataset.house) state.house = +b.dataset.house; else if (b.dataset.rank) state.rank = b.dataset.rank;
       render();
     });
-    input.addEventListener('input', search);
+    input.addEventListener('input', () => { showing = TOP; search(); });
+    $('#results').addEventListener('click', e => { if (e.target.id === 'more') { showing += 20; search(); $('#more')?.focus(); } });
     render();
     if (param('q')) { input.value = param('q'); search(); }
   },
 
-  member() {
+  async member() {
     const m = byId.get(+param('id'));
     if (!m || m.id < 1) return missing('Member not found', 'members.html', 'Search MPs and Lords');
     document.title = `${m.name} - PQ Stats`;
-    const h = m.house, max = m.depts[0]?.[1] || 1;
-    const last = m.last ? longDate(m.last) : m.last_known ? 'None on record' : 'Not checked yet';
+    const h = m.house, answers = m.answered > 0;
+    const card = (value, text, small) => `<div class="card h${h}"><strong${small ? ' class="small"' : ''}>${value}</strong>${text}</div>`;
     $('#content').innerHTML = `
+      ${answers ? '<div class="tabs top" role="group" aria-label="Statistics to show"><button type="button" data-view="answering">Answering</button><button type="button" data-view="asking">Asking</button></div>' : ''}
       <div class="profile">
         <div class="photo" aria-hidden="true">${esc(m.name.replace(/^.*\s/, '')[0])}</div>
         <div><span class="tag h${h}">${m.current ? '' : 'Former member, '}${houseName(h)}</span>
           <h1>${esc(m.name)}</h1><p>${esc([m.party, m.seat].filter(Boolean).join(', '))}</p>
-          ${m.office ? `<p>${m.office === 'Minister' ? 'Has been a minister' : 'Has been Speaker or a deputy speaker'} this session, so is left out of the rankings.</p>` : ''}
+          ${m.office ? `<p>${m.office === 'Minister' ? 'Has been a minister' : 'Has been Speaker or a deputy speaker'} this session, so isn't included in the statistics for questions asked.</p>` : ''}
           <p><a href="https://members.parliament.uk/member/${m.id}/writtenquestions">See their questions on Parliament's website</a></p></div>
       </div>
-      <h2>This session</h2>
-      <div class="cards">
-        <div class="card h${h}"><strong>${num(m.asked)}</strong>${m.asked === 1 ? 'question' : 'questions'} asked</div>
-        <div class="card h${h}"><strong>${m.depts.length}</strong>${m.depts.length === 1 ? 'department' : 'departments'} questioned</div>
-        <div class="card h${h}"><strong style="font-size:1.25rem">${last}</strong>last question</div>
-        ${m.answered ? `<div class="card h${h}"><strong>${num(m.answered)}</strong>questions answered, ${percent(m.on_time, m.answered)}% on time</div>` : ''}
-      </div>
-      <h2>Questions by department</h2>
-      ${table('Questions by department', [['Department', r => deptLink(r[0])], ['Questions', r => `<div class="bar"><i><b style="width:${r[1] / max * 100}%"></b></i><span>${num(r[1])}</span></div>`, 'bar-cell']], m.depts, 'No questions asked this session.')}
+      ${answers ? '<div id="answering"></div>' : ''}<div id="asking" hidden></div>
       <p class="note">Portrait: UK Parliament, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</p>`;
     const img = new Image();
     img.alt = '';
     img.onload = () => $('.photo').replaceChildren(img);
     img.src = `https://members-api.parliament.uk/api/Members/${m.id}/Thumbnail`;
+
+    const q = await loadRecent(), start = toDay(meta.session_start), drawn = {};
+    // Charts and calendars need a visible container, so each view is drawn when first shown
+    const views = {
+      answering() {
+        const session = answeredThisSession(q), mine = i => q.m[i] === m.id && session(i);
+        const total = tally(q, 'm', mine)[0];
+        let last = 0;
+        for (let i = 0; i < q.t.length; i++) if (mine(i)) last = Math.max(last, q.a[i]);
+        // Unanswered questions aren't assigned to a minister, so use the departments they answered for lately
+        const depts = m.minister_now ? tally(q, 'd', i => mine(i) && q.a[i] > last - 30).map(s => s.id).filter(d => !deptById.get(d).became.length) : [];
+        $('#answering').innerHTML = `<h2>Answering this session</h2>
+          <div class="cards">${card(num(total.total), 'questions answered')}${card(percent(total.onTime, total.total) + '%', 'answered on time')}</div>
+          <h2>Who asks them most</h2>
+          ${table('Members whose questions they have answered most', [askerCol, ['Questions answered', r => num(r.total), 'num']], tally(q, 'p', mine).filter(isBackbencher).sort(byTotal).slice(0, TOP))}
+          <h2>Questions due for answer</h2>
+          ${depts.length ? `<p>All unanswered questions to ${depts.map(deptLink).join(' and ')}, by the date an answer is due. Parliament doesn't say which minister will answer until they do.</p><div id="calendar"></div>`
+            : `<p class="empty">${m.office === 'Minister' ? 'They are no longer a minister, so have no questions due.' : 'Not shown, as they answer for a body other than a government department.'}</p>`}`;
+        if (depts.length) dueCalendar($('#calendar'))(q, i => depts.includes(q.d[i]));
+      },
+      asking() {
+        const departments = tally(q, 'd', i => q.p[i] === m.id && q.t[i] >= start).length;
+        const last = m.last ? longDate(m.last) : m.last_known ? 'None on record' : 'Not checked yet';
+        $('#asking').innerHTML = `
+          ${m.office === 'Minister' ? '<div class="notice"><p>Ministers answer written questions for the government, so by convention they do not ask them. Any questions shown here were asked when they were not a minister, and low numbers do not mean they are inactive.</p></div>' : ''}
+          <h2>Asking this session</h2>
+          <div class="cards">${card(num(m.asked), `${m.asked === 1 ? 'question' : 'questions'} asked`)}${card(departments, `${departments === 1 ? 'department' : 'departments'} questioned`)}${card(last, 'last question', true)}</div>
+          <h2>Questions asked, by department</h2>
+          <div id="period"></div>
+          <div class="columns"><div id="dept-table"></div><div class="chart pie"><canvas id="pie" role="img" aria-label="Share of questions asked to each department. The same figures are in the table."></canvas></div></div>`;
+        let chart;
+        startFilter($('#period'), [['Current session', meta.session_start], ['All data', meta.data_from]], (q, iso) => {
+          const from = toDay(iso), rows = tally(q, 'd', i => q.p[i] === m.id && q.t[i] >= from).sort(byTotal);
+          const all = rows.reduce((n, r) => n + r.total, 0);
+          const share = n => n / all < 0.01 ? 'under 1%' : `${percent(n, all)}%`;
+          const colour = i => PIE[i] || '#a5a3ad'; // past eight, colours stop being tellable apart
+          $('#dept-table').innerHTML = table('Questions asked, by department', [
+            ['Department', (r, i) => `<span class="swatch" style="background:${colour(i)}"></span>${deptLink(r.id)}`],
+            ['Questions', r => num(r.total), 'num'], ['Share', r => share(r.total), 'num']], rows, 'No questions asked in these dates.');
+          chart?.destroy();
+          $('.pie').hidden = !rows.length;
+          if (!rows.length) return;
+          chart = new Chart($('#pie'), {
+            type: 'pie',
+            data: { labels: rows.map(r => deptById.get(r.id).name), datasets: [{ data: rows.map(r => r.total), backgroundColor: rows.map((r, i) => colour(i)), borderColor: '#fff', borderWidth: 2, hoverOffset: 8 }] },
+            options: {
+              maintainAspectRatio: false, layout: { padding: 10 },
+              plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { title: c => c[0].label, label: c => `${plural(c.parsed, 'question')}, ${share(c.parsed)}` } } },
+            },
+          });
+        });
+      },
+    };
+    function show(view) {
+      document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
+      for (const name of Object.keys(views)) if ($('#' + name)) $('#' + name).hidden = name !== view;
+      if (!drawn[view]) { drawn[view] = true; views[view](); }
+    }
+    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+    show(answers ? 'answering' : 'asking');
   },
 
   about() {},
