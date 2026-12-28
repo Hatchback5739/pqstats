@@ -103,7 +103,7 @@ def main():
         return stand_ins[name]
 
     # Most visits only need this session, so older questions go in a file loaded on demand
-    recent, archive = ({k: [] for k in "taudmpf"} for _ in range(2))
+    recent, archive, history = ({k: [] for k in "taudmpf"} for _ in range(3))
     asked, answered, latest, seen = Counter(), Counter(), {}, set()
     for q in questions:
         due = due_date(q, holidays)
@@ -111,8 +111,11 @@ def main():
         mp = person(q.get("mp_id"), q["mp"], q["party"], q["house"])
         minister = person(q.get("minister_id"), q["minister"], None, q["house"])
         flags = (ON_TIME if is_on_time(q, due) else 0) | (OPEN if not q["answered"] and not q.get("lapsed") else 0)
-        old = not flags & OPEN and q["tabled"] < session_start and (q["answered"] or "") < session_start
-        cols = archive if old else recent
+        last_active = max(q["tabled"], q["answered"] or "")
+        if flags & OPEN or last_active >= session_start:
+            cols = recent
+        else:
+            cols = archive if last_active >= config["last_session_start"] else history
         for key, value in zip("taudmpf", (offset(q["tabled"]), offset(q["answered"]), offset(due), dept, minister, mp, flags)):
             cols[key].append(value)
         seen.update((mp, minister))
@@ -153,7 +156,7 @@ def main():
         "last_updated": store.last_updated(),
         "session_start": session_start,
         "last_session_start": config["last_session_start"],
-        "data_from": min(q["tabled"] for q in questions),
+        "data_from": config["records_start"],
         "epoch": EPOCH.isoformat(),
         "holidays": sorted(holidays),
         "depts": [{
@@ -165,6 +168,7 @@ def main():
     dump("members.json", members)
     dump("questions.json", recent)
     dump("archive.json", archive)
+    dump("history.json", history)
     print(f"Built {len(questions)} questions, {len(members)} members, {len(dept_names)} departments")
 
 

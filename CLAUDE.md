@@ -52,7 +52,7 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 - `config.json` holds `session_start` and `last_session_start`, which must be updated for each new parliamentary session, and `successors`, which links replaced departments to new ones by ID. Departments are identified by ID, as names change.
 - `office` marks anyone who was a minister, Speaker or deputy during the session; they are left out of every table of who asks most or least.
 - Unanswered questions have no minister in Parliament's data, so a minister's calendar shows their recent departments' questions.
-- `data/site/questions.json` (this session, plus anything open) and `archive.json` (older, loaded only when the chosen dates need it) are columnar to keep them small: `t` tabled, `a` answered, `u` due (days since `meta.epoch`), `d` department, `m` minister, `p` asking member, `f` bit flags.
+- Questions for the site are split into `questions.json` (this session, plus anything open), `archive.json` (last session) and `history.json` (older); the last two load only when the chosen dates need them. All are columnar to keep them small: `t` tabled, `a` answered, `u` due (days since `meta.epoch`), `d` department, `m` minister, `p` asking member, `f` bit flags.
 
 ### Front end (`assets/app.js`)
 

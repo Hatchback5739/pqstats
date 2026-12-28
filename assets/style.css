@@ -39,7 +39,7 @@ h2 { font-size: 1.35rem; margin: 2rem 0 .75rem; color: var(--purple); }
 h3 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
 .lead { font-size: 1.15rem; margin: 0 0 1.5rem; }
 .note { color: var(--muted); font-size: .9rem; }
-body[data-page=about] main > :is(p, ul) { max-width: 70ch; }
+body[data-page=about] main > :is(p, ul, ol) { max-width: 70ch; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 2rem; }
 .columns > * { min-width: 0; }
 

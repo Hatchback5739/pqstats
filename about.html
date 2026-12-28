@@ -15,24 +15,35 @@
 <body data-page="about">
   <main id="main">
     <h1>About PQ Stats</h1>
+    <h2>Data source</h2>
+    <p><strong>All of the data on this site is public.</strong> Questions come from UK Parliament's <a href="https://questions-statements-api.parliament.uk/">written questions API</a>. Members' names, parties, posts and portraits come from its <a href="https://members-api.parliament.uk/">members API</a>. Bank holidays come from <a href="https://www.gov.uk/bank-holidays">GOV.UK</a>. Questions are updated every night, and the site was last updated on <span data-updated>…</span>.</p>
+    <p>The site covers questions tabled since <span data-from>…</span>. Withdrawn questions are not counted.</p>
+    <p>Contains Parliamentary information licensed under the <a href="https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/">Open Parliament Licence v3.0</a>.</p>
     <h2>Purpose</h2>
     <p>MPs and Lords can put written questions to government departments, which are expected to answer by a set date. PQ Stats shows how often each department answers on time, who is answering and who is asking.</p>
     <p>This is an unofficial site. It is not run or endorsed by UK Parliament or the government.</p>
-    <h2>Data source</h2>
-    <p>Questions come from UK Parliament's <a href="https://questions-statements-api.parliament.uk/">written questions API</a>. Members' names, parties, posts and portraits come from its <a href="https://members-api.parliament.uk/">members API</a>. Bank holidays come from <a href="https://www.gov.uk/bank-holidays">GOV.UK</a>. Questions are updated every night, and the site was last updated on <span data-updated>…</span>.</p>
-    <p>The site covers questions tabled since <span data-from>…</span>. Withdrawn questions are not counted.</p>
-    <p>Contains Parliamentary information licensed under the <a href="https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/">Open Parliament Licence v3.0</a>.</p>
     <h2>Method</h2>
     <h3>When an answer is due</h3>
+    <p><strong>These deadlines are best read as guidelines, not strict rules.</strong> They are set out in the Cabinet Office's <a href="https://www.gov.uk/government/publications/guide-to-parliamentary-work/guide-to-parliamentary-work-html">Guide to Parliamentary Work</a>, and government reports internally on how well departments meet them. This site works out due dates as follows:</p>
     <ul>
       <li><strong>Commons named day questions:</strong> the date for answer published by Parliament.</li>
-      <li><strong>Other Commons questions:</strong> four working days after the published date for answer. If no date is published, five working days after the question was tabled.</li>
-      <li><strong>Lords questions:</strong> the published date for answer. If no date is published, ten working days after the question was tabled.</li>
+      <li><strong>Other Commons questions:</strong> four working days after the published date for answer. If no date is published, five working days after the question was tabled. The guide asks departments to aim for five working days after tabling, and treats an answer as late after ten.</li>
+      <li><strong>Lords questions:</strong> the published date for answer. If no date is published, ten working days after the question was tabled. The guide calls ten working days the formal time limit in the Lords.</li>
     </ul>
     <p>Working days leave out weekends and bank holidays in England and Wales.</p>
     <h3>What counts as on time</h3>
     <p>An answer is on time if it is given on or before the due date. A holding answer to a named day question counts as late.</p>
-    <h3>League tables</h3>
+    <h2>Why answers can be late</h2>
+    <p>A late answer is not usually the result of a minister failing to clear it in time. An answer goes through several steps before it reaches the minister's office, and a delay can happen at any of them:</p>
+    <ol>
+      <li>The question is assigned to a department, and sometimes transferred to another.</li>
+      <li>The department assigns it to the right policy team.</li>
+      <li>The policy team drafts an answer, checking facts and figures with others where needed.</li>
+      <li>Special advisers often clear the draft, depending on the department and the question.</li>
+      <li>The draft goes to the minister's office for the minister to approve.</li>
+    </ol>
+    <p>The on-time rates on ministers' pages therefore reflect the whole department's process, not just the minister's part in it.</p>
+    <h2>League tables</h2>
     <ul>
       <li>League tables cover the current session of Parliament, which began on <span data-start>…</span>.</li>
       <li>Departments and ministers are measured on questions <em>answered</em> this session. Members are measured on questions <em>tabled</em> this session.</li>

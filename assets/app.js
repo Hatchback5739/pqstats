@@ -13,12 +13,14 @@ const plural = (n, word) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 const percent = (a, b) => b ? Math.round(a / b * 100) : 0;
 const longDate = iso => iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
 const getJson = name => fetch(`data/site/${name}.json`, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(name); return r.json(); });
-let recentQuestions, allQuestions;
-const loadRecent = () => recentQuestions ??= getJson('questions');
-const loadAll = () => allQuestions ??= Promise.all([getJson('archive'), loadRecent()]).then(([old, now]) =>
-  Object.fromEntries(Object.keys(now).map(k => [k, old[k].concat(now[k])])));
-// The older file is only fetched when the dates chosen need it
-const loadSince = iso => iso < meta.session_start ? loadAll() : loadRecent();
+// Questions come in three files, oldest first. Older ones are only fetched when the dates chosen need them.
+const loaded = {};
+const file = name => loaded[name] ??= getJson(name);
+const loadRecent = () => file('questions');
+const joined = names => loaded[names] ??= Promise.all(names.map(file)).then(parts =>
+  Object.fromEntries(Object.keys(parts[0]).map(k => [k, [].concat(...parts.map(p => p[k]))])));
+const loadSince = iso => iso >= meta.session_start ? loadRecent()
+  : joined(iso >= meta.last_session_start ? ['archive', 'questions'] : ['history', 'archive', 'questions']);
 const param = k => new URLSearchParams(location.search).get(k);
 const houseName = h => h === 2 ? 'Lords' : 'Commons';
 const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f’']/g, '').toLowerCase();
@@ -158,22 +160,63 @@ function dueCalendar(element) {
   };
 }
 
-// Buttons and a date box that choose a start date. choices: [[label, iso], ...]; the first is the default.
-function startFilter(element, choices, onChange) {
+// Buttons and date boxes that choose a period. choices: [[label, start], ...]; the first is the default.
+function periodFilter(element, choices, onChange) {
   element.className = 'filters';
-  element.innerHTML = `<div class="tabs" role="group" aria-label="Start date">${choices.map(([label], i) => `<button type="button" data-choice="${i}">${label}</button>`).join('')}</div>
-    <label>Start date <input type="date" min="${meta.data_from}" max="${todayIso}"></label>`;
-  const input = element.querySelector('input'), buttons = element.querySelectorAll('button');
+  const box = (name, value) => `<label>${name} date <input type="date" min="${meta.data_from}" max="${todayIso}" value="${value}"></label>`;
+  element.innerHTML = `<div class="tabs" role="group" aria-label="Period">${choices.map(([label], i) => `<button type="button" data-choice="${i}">${label}</button>`).join('')}</div>${box('Start', '')}${box('End', todayIso)}`;
+  const [from, to] = element.querySelectorAll('input'), buttons = element.querySelectorAll('button');
   let latest = 0;
-  async function choose(iso, picked) {
+  async function update(picked) {
+    if (!from.value || !to.value || !from.checkValidity() || !to.checkValidity()) return;
     buttons.forEach((b, i) => b.setAttribute('aria-pressed', i === picked));
-    const request = ++latest, q = await loadSince(iso);
-    if (request === latest) onChange(q, iso); // ignore a slow load that has been overtaken
+    const request = ++latest, a = toDay(from.value), b = toDay(to.value), q = await loadSince(from.value);
+    if (request === latest) onChange(q, day => day !== null && day >= a && day <= b); // ignore a slow load that has been overtaken
   }
-  buttons.forEach((b, i) => b.addEventListener('click', () => { input.value = choices[i][1]; choose(choices[i][1], i); }));
-  input.addEventListener('change', () => { if (input.value && input.checkValidity()) choose(input.value, -1); });
-  input.value = choices[0][1];
-  return choose(choices[0][1], 0);
+  function pick(i) { from.value = choices[i][1]; to.value = todayIso; return update(i); }
+  buttons.forEach((b, i) => b.addEventListener('click', () => pick(i)));
+  [from, to].forEach(input => input.addEventListener('change', () => update(-1)));
+  return pick(0);
+}
+const allPeriods = () => [['Current session', meta.session_start], ['Since start of last session', meta.last_session_start], ['All data', meta.data_from]];
+
+// Questions answered each month as columns, with the share on time as a line
+function monthlyChart(element, keep) {
+  element.innerHTML = `<div class="period"></div>
+    <div class="chart"><canvas id="months" role="img" aria-label="Questions answered each month as columns, with the share answered on time as a line. The same figures are in the table below."></canvas></div>
+    <details><summary>Show these figures as a table</summary><div id="month-table"></div></details>`;
+  let chart;
+  return periodFilter(element.querySelector('.period'), allPeriods(), (q, inPeriod) => {
+    const months = new Map();
+    for (let i = 0; i < q.t.length; i++) {
+      if (!inPeriod(q.a[i]) || !keep(q, i)) continue;
+      const key = toIso(q.a[i]).slice(0, 7), m = months.get(key) || { key, total: 0, onTime: 0 };
+      m.total++; m.onTime += q.f[i] & ON_TIME; months.set(key, m);
+    }
+    const rows = [...months.values()].sort((a, b) => a.key < b.key ? -1 : 1);
+    const monthName = (key, month) => new Date(key + '-01').toLocaleDateString('en-GB', { month, year: 'numeric', timeZone: 'UTC' });
+    $('#month-table').innerHTML = table('Answered on time, by month', [['Month', r => monthName(r.key, 'long')], answeredCol, rateCol], rows, 'No questions answered in these dates.');
+    chart?.destroy();
+    chart = new Chart($('#months'), {
+      data: {
+        labels: rows.map(r => monthName(r.key, 'short')),
+        datasets: [
+          { type: 'line', label: '% answered on time', data: rows.map(r => percent(r.onTime, r.total)), yAxisID: 'rate', borderColor: '#d4500c', backgroundColor: '#d4500c', borderWidth: 2, pointRadius: 4, pointBorderColor: '#fff' },
+          { type: 'bar', label: 'Questions answered', data: rows.map(r => r.total), yAxisID: 'count', backgroundColor: '#a79fd4', borderRadius: { topLeft: 4, topRight: 4 }, maxBarThickness: 48 },
+        ],
+      },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { grid: { display: false } },
+          count: { position: 'left', beginAtZero: true, title: { display: true, text: 'Questions answered' }, ticks: { precision: 0 } },
+          rate: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: '% answered on time' }, ticks: { callback: v => v + '%' } },
+        },
+        plugins: { tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'rate' ? ` ${c.parsed.y}% answered on time` : ` ${plural(c.parsed.y, 'question')} answered` } } },
+      },
+    });
+  });
 }
 
 // ---------- pages ----------
@@ -271,46 +314,12 @@ const pages = {
         ${place >= 0 ? card(`${place + 1} of ${league.length}`, 'in the <a href="departments.html">league table</a>') : card('-', 'Not ranked: fewer than 200 answers')}
       </div>
       <h2>Questions answered and on-time rate, by month</h2>
-      <div id="period"></div>
-      <div class="chart"><canvas id="months" role="img" aria-label="Questions answered each month as columns, with the share answered on time as a line. The same figures are in the table below."></canvas></div>
-      <details><summary>Show these figures as a table</summary><div id="month-table"></div></details>
+      <div id="monthly"></div>
       <div class="columns">
         <section><h2>Ministers answering most</h2>${table('Ministers answering most', [['Minister', r => memberLink(r.id)], answeredCol, rateCol], tally(q, 'm', i => q.d[i] === id && session(i)).filter(isMinister).sort(byTotal).slice(0, TOP), 'No answers from ministers this session.')}</section>
         <section><h2>Members asking most</h2>${table('Members asking most', [askerCol, ['Questions', r => num(r.total), 'num']], tally(q, 'p', i => q.d[i] === id && q.t[i] >= start).filter(isBackbencher).sort(byTotal).slice(0, TOP), 'No questions this session.')}</section>
       </div>`;
-
-    let chart;
-    await startFilter($('#period'), [['Current session', meta.session_start], ['Since start of last session', meta.last_session_start], ['All data', meta.data_from]], (q, iso) => {
-      const months = new Map(), from = toDay(iso);
-      for (let i = 0; i < q.t.length; i++) {
-        if (q.d[i] !== id || q.a[i] === null || q.a[i] < from) continue;
-        const key = toIso(q.a[i]).slice(0, 7), m = months.get(key) || { key, total: 0, onTime: 0 };
-        m.total++; m.onTime += q.f[i] & ON_TIME; months.set(key, m);
-      }
-      const rows = [...months.values()].sort((a, b) => a.key < b.key ? -1 : 1);
-      const monthName = (key, month) => new Date(key + '-01').toLocaleDateString('en-GB', { month, year: 'numeric', timeZone: 'UTC' });
-      $('#month-table').innerHTML = table('Answered on time, by month', [['Month', r => monthName(r.key, 'long')], answeredCol, rateCol], rows, 'No questions answered in these dates.');
-      chart?.destroy();
-      chart = new Chart($('#months'), {
-        data: {
-          labels: rows.map(r => monthName(r.key, 'short')),
-          datasets: [
-            { type: 'line', label: '% answered on time', data: rows.map(r => percent(r.onTime, r.total)), yAxisID: 'rate', borderColor: '#d4500c', backgroundColor: '#d4500c', borderWidth: 2, pointRadius: 4, pointBorderColor: '#fff' },
-            { type: 'bar', label: 'Questions answered', data: rows.map(r => r.total), yAxisID: 'count', backgroundColor: '#a79fd4', borderRadius: { topLeft: 4, topRight: 4 }, maxBarThickness: 48 },
-          ],
-        },
-        options: {
-          maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
-          scales: {
-            x: { grid: { display: false } },
-            count: { position: 'left', beginAtZero: true, title: { display: true, text: 'Questions answered' }, ticks: { precision: 0 } },
-            rate: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: '% answered on time' }, ticks: { callback: v => v + '%' } },
-          },
-          plugins: { tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'rate' ? ` ${c.parsed.y}% answered on time` : ` ${plural(c.parsed.y, 'question')} answered` } } },
-        },
-      });
-    });
+    await monthlyChart($('#monthly'), (q, i) => q.d[i] === id);
   },
 
   async ministers() {
@@ -405,11 +414,14 @@ const pages = {
         const depts = m.minister_now ? tally(q, 'd', i => mine(i) && q.a[i] > last - 30).map(s => s.id).filter(d => !deptById.get(d).became.length) : [];
         $('#answering').innerHTML = `<h2>Answering this session</h2>
           <div class="cards">${card(num(total.total), 'questions answered')}${card(percent(total.onTime, total.total) + '%', 'answered on time')}</div>
-          <h2>Who asks them most</h2>
+          <h2>Questions answered and on-time rate, by month</h2>
+          <div id="monthly"></div>
+          <h2>Who asks them most this session</h2>
           ${table('Members whose questions they have answered most', [askerCol, ['Questions answered', r => num(r.total), 'num']], tally(q, 'p', mine).filter(isBackbencher).sort(byTotal).slice(0, TOP))}
           <h2>Questions due for answer</h2>
           ${depts.length ? `<p>All unanswered questions to ${depts.map(deptLink).join(' and ')}, by the date an answer is due. Parliament doesn't say which minister will answer until they do.</p><div id="calendar"></div>`
             : `<p class="empty">${m.office === 'Minister' ? 'They are no longer a minister, so have no questions due.' : 'Not shown, as they answer for a body other than a government department.'}</p>`}`;
+        monthlyChart($('#monthly'), (q, i) => q.m[i] === m.id);
         if (depts.length) dueCalendar($('#calendar'))(q, i => depts.includes(q.d[i]));
       },
       asking() {
@@ -423,8 +435,8 @@ const pages = {
           <div id="period"></div>
           <div class="columns"><div id="dept-table"></div><div class="chart pie"><canvas id="pie" role="img" aria-label="Share of questions asked to each department. The same figures are in the table."></canvas></div></div>`;
         let chart;
-        startFilter($('#period'), [['Current session', meta.session_start], ['All data', meta.data_from]], (q, iso) => {
-          const from = toDay(iso), rows = tally(q, 'd', i => q.p[i] === m.id && q.t[i] >= from).sort(byTotal);
+        periodFilter($('#period'), [['Current session', meta.session_start], ['All data', meta.data_from]], (q, inPeriod) => {
+          const rows = tally(q, 'd', i => q.p[i] === m.id && inPeriod(q.t[i])).sort(byTotal);
           const all = rows.reduce((n, r) => n + r.total, 0);
           const share = n => n / all < 0.01 ? 'under 1%' : `${percent(n, all)}%`;
           const colour = i => PIE[i] || '#a5a3ad'; // past eight, colours stop being tellable apart
