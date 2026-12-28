@@ -225,6 +225,11 @@ function getDueDate(q) {
         const key = `${q.mp} (${q.party})`;
         byMp[key] = (byMp[key] || 0) + 1;
       });
+      document.getElementById('mp-body').innerHTML = Object.entries(byMp)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 15)
+        .map(([mp, count]) => `<tr><td>${mp}</td><td>${count}</td></tr>`)
+        .join('');
 
       // 4. Calendar of upcoming unanswered questions
       const upcomingByDate = {};
