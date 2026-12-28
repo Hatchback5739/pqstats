@@ -219,21 +219,12 @@ function getDueDate(q) {
         .map(([m, s]) => `<tr><td>${m}</td><td>${s.total}</td><td>${s.onTime}</td><td>${Math.round(s.onTime / s.total * 100)}%</td></tr>`)
         .join('');
 
-      // 3. MP & Party table (by tabled date in range)
-      const tabledInRange = allQuestions.filter(q =>
-        q.tabled >= start && q.tabled <= end &&
-        (selectedDept === 'ALL' || q.dept === selectedDept)
-      );
+// 3. MP & Party table (by answered date in range)
       const byMp = {};
-      tabledInRange.forEach(q => {
+      answeredInRange.forEach(q => {
         const key = `${q.mp} (${q.party})`;
         byMp[key] = (byMp[key] || 0) + 1;
       });
-      document.getElementById('mp-body').innerHTML = Object.entries(byMp)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 15)
-        .map(([mp, count]) => `<tr><td>${mp}</td><td>${count}</td></tr>`)
-        .join('');
 
       // 4. Calendar of upcoming unanswered questions
       const upcomingByDate = {};
