@@ -43,7 +43,7 @@
     <div>
       <h2>3. Top Asking Parties &amp; MPs</h2>
       <table>
-        <thead><tr><th>MP (Party)</th><th>Questions</th></tr></thead>
+        <thead><tr><th>MP (Party)</th><th>Questions</th><th>Per working day</th></tr></thead>
         <tbody id="mp-body"></tbody>
       </table>
     </div>
@@ -103,6 +103,22 @@
         }
       }
       return dt.toISOString().slice(0, 10);
+    }
+
+function countWorkingDays(startDateStr, endDateStr) {
+      if (!startDateStr || !endDateStr || startDateStr > endDateStr) return 0;
+      const dt = new Date(startDateStr + 'T00:00:00Z');
+      const end = new Date(endDateStr + 'T00:00:00Z');
+      let count = 0;
+      while (dt <= end) {
+        const day = dt.getUTCDay(); // 0 = Sun, 6 = Sat
+        const iso = dt.toISOString().slice(0, 10);
+        if (day !== 0 && day !== 6 && !bankHolidays.has(iso)) {
+          count++;
+        }
+        dt.setUTCDate(dt.getUTCDate() + 1);
+      }
+      return count;
     }
 
 function getDueDate(q) {
@@ -233,6 +249,7 @@ function getDueDate(q) {
         .join('');
 
 // 3. MP & Party table (by answered date in range)
+      const workingDays = countWorkingDays(start, end);
       const byMp = {};
       answeredInRange.forEach(q => {
         const key = `${q.mp} (${q.party})`;
@@ -241,7 +258,10 @@ function getDueDate(q) {
       document.getElementById('mp-body').innerHTML = Object.entries(byMp)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 15)
-        .map(([mp, count]) => `<tr><td>${mp}</td><td>${count}</td></tr>`)
+        .map(([mp, count]) => {
+          const perDay = workingDays > 0 ? (count / workingDays).toFixed(2) : '—';
+          return `<tr><td>${mp}</td><td>${count}</td><td>${perDay}</td></tr>`;
+        })
         .join('');
 
       // 4. Calendar of upcoming unanswered questions
