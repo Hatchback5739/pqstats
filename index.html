@@ -56,7 +56,6 @@
     let deptChart = null;
     let calendar = null;
     const EXCLUDED_DEPTS = new Set([
-  "Cabinet Office",
   "Women and Equalities",
   "Northern Ireland Office",
   "Church Commissioners",
@@ -71,11 +70,12 @@
   "Leader of the House of Lords"
 ]);
 
-    // Default date range: last 30 days
-    const today = new Date().toISOString().slice(0, 10);
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-    document.getElementById('start-date').value = thirtyDaysAgo;
-    document.getElementById('end-date').value = today;
+// Default date range: last 7 complete days (ending yesterday)
+    const now = new Date();
+    const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+    const weekAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 7));
+    document.getElementById('start-date').value = weekAgo.toISOString().slice(0, 10);
+    document.getElementById('end-date').value = yesterday.toISOString().slice(0, 10);
 
     function addWorkingDays(startDateStr, workingDays) {
       if (!startDateStr) return null;
