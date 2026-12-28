@@ -92,14 +92,21 @@
       return dt.toISOString().slice(0, 10);
     }
 
-    function getDueDate(q) {
-      // 1. Named Day: use Parliament's chosen dateForAnswer directly
-      if (q.named && q.for_answer) return q.for_answer;
-      // 2. Lords: 10 working days from dateTabled
-      if (q.house === 'Lords') return addWorkingDays(q.tabled, 10);
-      // 3. Commons Ordinary: 5 working days from dateTabled
-      return addWorkingDays(q.tabled, 5);
-    }
+function getDueDate(q) {
+  // 1. Commons Named Day: Published dateForAnswer from Parliament
+  if (q.named && q.for_answer) return q.for_answer;
+
+  // 2. Lords written: Published dateForAnswer from Parliament
+  if (q.house === 'Lords') {
+    return q.for_answer || addWorkingDays(q.tabled, 10);
+  }
+
+  // 3. Commons ordinary: dateForAnswer + 4 working days
+  if (q.for_answer) return addWorkingDays(q.for_answer, 4);
+
+  // Fallback only if Parliament has not yet published dateForAnswer
+  return addWorkingDays(q.tabled, 5);
+}
 
     function isOnTime(q) {
       if (!q.answered || !q._due) return false;
