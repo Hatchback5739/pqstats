@@ -250,6 +250,7 @@ function getDueDate(q) {
       if (calendar) calendar.destroy();
       calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
         initialView: 'dayGridMonth',
+        firstDay: 1, // 0 = Sunday, 1 = Monday
         events
       });
       calendar.render();
