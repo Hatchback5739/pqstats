@@ -155,34 +155,40 @@ def simplify(session, item, party_cache):
     }
 
 
-def upsert(existing, row):
-    """Stores a fresh row, keeping known names if a member lookup failed this time."""
+def upsert(existing, row, changed_years):
+    """Stores a fresh row, keeping known names if a member lookup failed this time.
+    Adds the year of anything that changed to changed_years."""
     if not row["id"]:
         return
     old = existing.get(row["id"], {})
     for field in ("mp", "party", "minister"):
         if row[field] == "Unknown" and old.get(field):
             row[field] = old[field]
-    existing[row["id"]] = row
+    if row != old:
+        # A corrected tabled date can move a question from one year's file to another
+        changed_years.update(store.year_of(r) for r in (old, row) if r)
+        existing[row["id"]] = row
 
 
-def mark_lapsed(existing, open_ids):
+def mark_lapsed(existing, open_ids, changed_years):
     """Flags questions we hold as unanswered that Parliament no longer lists as open
     (withdrawn, or fell when a session ended), so they don't show as overdue forever."""
     for row in existing.values():
-        if not row["answered"] and row["id"] not in open_ids:
+        if not row["answered"] and row["id"] not in open_ids and not row.get("lapsed"):
             row["lapsed"] = True
+            changed_years.add(store.year_of(row))
 
 
-def save_questions(existing):
-    store.save_questions(existing, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+def save_questions(existing, changed_years):
+    store.save_questions(existing, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), changed_years)
+    changed_years.clear()
 
 
 def month_ranges(start, end):
-    """Yields (start_str, end_str) tuples in 30-day chunks."""
+    """Yields (start_str, end_str) tuples in 31-day chunks, so 30 days back plus today is one chunk."""
     current = start
     while current <= end:
-        chunk_end = min(current + timedelta(days=29), end)
+        chunk_end = min(current + timedelta(days=30), end)
         yield current.strftime("%Y-%m-%d"), chunk_end.strftime("%Y-%m-%d")
         current = chunk_end + timedelta(days=1)
 
@@ -195,6 +201,7 @@ def main():
     days_back = int(os.environ.get("DAYS_BACK") or "30")
 
     existing = store.load_questions()
+    changed_years = set()  # files that need rewriting at the next save
     party_cache, cache_last_updated = load_party_cache()
 
     today = datetime.now(timezone.utc).date()
@@ -214,18 +221,18 @@ def main():
         answered = fetch_pages(session, params, max_pages=100)
         for item in answered:
             row = simplify(session, item, party_cache)
-            upsert(existing, row)
-        save_questions(existing)
+            upsert(existing, row, changed_years)
+        save_questions(existing, changed_years)
         save_party_cache(party_cache, cache_last_updated)
 
     print("Fetching unanswered questions")
     unanswered = fetch_pages(session, {"answered": "Unanswered"}, max_pages=50)
     for item in unanswered:
         row = simplify(session, item, party_cache)
-        upsert(existing, row)
+        upsert(existing, row, changed_years)
     if unanswered:
-        mark_lapsed(existing, {item.get("value", {}).get("id") for item in unanswered})
-    save_questions(existing)
+        mark_lapsed(existing, {item.get("value", {}).get("id") for item in unanswered}, changed_years)
+    save_questions(existing, changed_years)
     save_party_cache(party_cache, cache_last_updated)
 
 

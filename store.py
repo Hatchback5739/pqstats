@@ -20,19 +20,22 @@ def load_questions():
     return rows
 
 
-def save_questions(rows, last_updated):
+def year_of(row):
+    return row["tabled"][:4]
+
+
+def save_questions(rows, last_updated, changed_years):
+    """Rewrites the files for changed_years only, as there are too many rows to redo every time."""
     os.makedirs(QUESTIONS_DIR, exist_ok=True)
-    years = {}
-    for row in sorted(rows.values(), key=lambda r: r["id"]):
-        years.setdefault(row["tabled"][:4], []).append(row)
+    years = {year: [] for year in changed_years}
+    for row in rows.values():
+        if year_of(row) in years:
+            years[year_of(row)].append(row)
     for year, items in years.items():
+        items.sort(key=lambda r: r["id"])
         # One question per line keeps git diffs, and so the repo, small
         text = "[\n" + ",\n".join(json.dumps(i, separators=(",", ":")) for i in items) + "\n]\n"
         path = f"{QUESTIONS_DIR}/{year}.json"
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                if f.read() == text:
-                    continue
         with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         os.replace(path + ".tmp", path)

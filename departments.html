@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') || ''; } catch {}</script>
   <link rel="stylesheet" href="assets/style.css">
   <script src="assets/app.js" defer></script>
 </head>
@@ -18,7 +19,7 @@
     <p class="lead">Ranked by the share of questions answered on time <span data-session></span>.</p>
     <form class="filters" onsubmit="return false">
       <label>Minimum questions answered
-        <select id="minimum"><option>0</option><option>50</option><option>100</option><option selected>200</option><option>500</option><option>1000</option><option>2000</option></select>
+        <select id="minimum"></select>
       </label>
     </form>
     <p id="hidden-note" class="note" role="status"></p>

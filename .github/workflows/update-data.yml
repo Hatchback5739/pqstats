@@ -2,7 +2,8 @@ name: Update WPQ Dataset
 
 on:
   schedule:
-    - cron: '0 2 * * *'
+    - cron: '0 2 * * 1-6'  # last 7 days of answers
+    - cron: '0 2 * * 0'    # Sundays: last 30 days, to pick up later corrections
   workflow_dispatch:
     inputs:
       days_back:
@@ -31,7 +32,7 @@ jobs:
       - run: pip install requests
       - name: Fetch API data
         env:
-          DAYS_BACK: ${{ inputs.days_back || '30' }}
+          DAYS_BACK: ${{ inputs.days_back || (github.event.schedule == '0 2 * * 0' && '30' || '7') }}
         run: python fetch_data.py
       - run: python build_site_data.py
       - run: |

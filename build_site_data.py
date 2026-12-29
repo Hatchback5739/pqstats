@@ -6,6 +6,7 @@ import json
 import os
 from collections import Counter
 from datetime import date, timedelta
+from functools import lru_cache
 import store
 
 OUT_DIR = "data/site"
@@ -13,6 +14,7 @@ EPOCH = date(2020, 1, 1)  # Dates are shipped as day offsets from this
 
 # Bit flags in the "f" column
 ON_TIME, OPEN = 1, 2
+TOP = 10  # members kept in each department's list of who asks most; matches TOP in app.js
 
 
 def load(path):
@@ -25,6 +27,7 @@ def dump(name, payload):
         json.dump(payload, f, separators=(",", ":"), ensure_ascii=False)
 
 
+@lru_cache(maxsize=None)  # the same few dates come up hundreds of thousands of times
 def add_working_days(start, days, holidays):
     current = date.fromisoformat(start)
     while days > 0:
@@ -69,11 +72,69 @@ def office(member, session_start):
     return "Minister" if posts else None
 
 
+def month_number(day):
+    return int(day[:4]) * 12 + int(day[5:7]) - 1
+
+
+def count(totals, key, on_time):
+    pair = totals.setdefault(key, [0, 0])
+    pair[0] += 1
+    pair[1] += on_time
+
+
+def monthly_rows(totals):
+    """{(id, month, session): [answered, on time]} as {id: [[month, session, answered, on time], ...]}"""
+    out = {}
+    for (i, month, session), pair in sorted(totals.items()):
+        out.setdefault(i, []).append([month, session, *pair])
+    return out
+
+
+def summarise(rows, config, today, is_office):
+    """Totals for the pages that don't need individual questions. rows: (question, due, dept, minister, mp, flags)."""
+    start, last_start = config["session_start"], config["last_session_start"]
+    # The same number of days into the last session, for a like-for-like comparison
+    compare_to = (date.fromisoformat(last_start) + (date.fromisoformat(today) - date.fromisoformat(start))).isoformat()
+    compare_to = min(compare_to, (date.fromisoformat(start) - timedelta(days=1)).isoformat())
+    now, before, ministers, askers, waiting = {}, {}, {}, {}, {}
+    by_dept, by_minister = {}, {}
+    for q, due, dept, minister, mp, flags in rows:
+        on_time, day = flags & ON_TIME, q["answered"]
+        if flags & OPEN:
+            waiting.setdefault(dept, Counter())[offset(due)] += 1
+        if q["tabled"] >= start and mp and not is_office(mp):
+            askers.setdefault(dept, Counter())[mp] += 1
+        if not day:
+            continue
+        if day >= start:
+            count(now, dept, on_time)
+            if minister:
+                count(ministers.setdefault(dept, {}), minister, on_time)
+        elif last_start <= day <= compare_to:
+            count(before, dept, on_time)
+        if day >= config["records_start"]:
+            # Months are split where a session starts, so totals for a session are exact
+            session = 2 if day >= start else 1 if day >= last_start else 0
+            if dept:
+                count(by_dept, (dept, month_number(day), session), on_time)
+            if minister:
+                count(by_minister, (minister, month_number(day), session), on_time)
+    summary = {"compare_to": compare_to, "depts": [{
+        "id": d,
+        "now": now.get(d, [0, 0]),
+        "before": before.get(d, [0, 0]),
+        "waiting": sorted(waiting.get(d, {}).items(), key=lambda x: (x[0] is None, x[0])),
+        "ministers": [[m, *pair] for m, pair in ministers.get(d, {}).items()],
+        "askers": askers.get(d, Counter()).most_common(TOP),
+    } for d in sorted({*now, *before, *waiting, *askers})]}
+    return summary, monthly_rows(by_dept), monthly_rows(by_minister)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     config = load("config.json")
     session_start = config["session_start"]
-    holidays = set(load("data/bank_holidays.json"))
+    holidays = frozenset(load("data/bank_holidays.json"))
     cached = load("data/members.json")["members"]
     questions = [q for q in store.load_questions().values() if not q.get("withdrawn")]
     questions.sort(key=lambda q: (q["answered"] or "9999", q["id"]))
@@ -105,6 +166,7 @@ def main():
     # Most visits only need this session, so older questions go in a file loaded on demand
     recent, archive, history = ({k: [] for k in "taudmpf"} for _ in range(3))
     asked, answered, latest, seen = Counter(), Counter(), {}, set()
+    rows = []
     for q in questions:
         due = due_date(q, holidays)
         dept = q.get("dept_id") or dept_ids.get(q["dept"].strip(), 0)
@@ -118,6 +180,7 @@ def main():
             cols = archive if last_active >= config["last_session_start"] else history
         for key, value in zip("taudmpf", (offset(q["tabled"]), offset(q["answered"]), offset(due), dept, minister, mp, flags)):
             cols[key].append(value)
+        rows.append((q, due, dept, minister, mp, flags))
         seen.update((mp, minister))
         latest[mp] = max(latest.get(mp, ""), q["tabled"])
         if q["tabled"] >= session_start:
@@ -151,6 +214,8 @@ def main():
         })
     members.sort(key=lambda m: m["sort"])
 
+    offices = {m["id"]: m["office"] for m in members}
+    summary, by_dept, by_minister = summarise(rows, config, store.last_updated()[:10], offices.get)
     successors = {int(k): v for k, v in config["successors"].items()}
     dump("meta.json", {
         "last_updated": store.last_updated(),
@@ -169,6 +234,9 @@ def main():
     dump("questions.json", recent)
     dump("archive.json", archive)
     dump("history.json", history)
+    dump("summary.json", summary)
+    dump("monthly_depts.json", by_dept)
+    dump("monthly_ministers.json", by_minister)
     print(f"Built {len(questions)} questions, {len(members)} members, {len(dept_names)} departments")
 
 

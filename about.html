@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') || ''; } catch {}</script>
   <link rel="stylesheet" href="assets/style.css">
   <script src="assets/app.js" defer></script>
 </head>
@@ -16,7 +17,7 @@
   <main id="main">
     <h1>About PQ Stats</h1>
     <h2>Data source</h2>
-    <p><strong>All of the data on this site is public.</strong> Questions come from UK Parliament's <a href="https://questions-statements-api.parliament.uk/">written questions API</a>. Members' names, parties, posts and portraits come from its <a href="https://members-api.parliament.uk/">members API</a>. Bank holidays come from <a href="https://www.gov.uk/bank-holidays">GOV.UK</a>. Questions are updated every night, and the site was last updated on <span data-updated>…</span>.</p>
+    <p><strong>All of the data on this site is public.</strong> Questions come from UK Parliament's <a href="https://questions-statements-api.parliament.uk/">written questions API</a>. Members' names, parties, posts and portraits come from its <a href="https://members-api.parliament.uk/">members API</a>. Bank holidays come from <a href="https://www.gov.uk/bank-holidays">GOV.UK</a>. New answers are added every night, and older ones are rechecked for corrections every week. The site was last updated on <span data-updated>…</span>.</p>
     <p>The site covers questions tabled since <span data-from>…</span>. Withdrawn questions are not counted.</p>
     <p>Contains Parliamentary information licensed under the <a href="https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/">Open Parliament Licence v3.0</a>.</p>
     <h2>Purpose</h2>
@@ -35,6 +36,8 @@
     <p>Parliament's website shows its own date for answer for each question. For Commons questions that are not for a named day, this site counts a due date four working days later than that. This is the logic commonly used for internal tracking of written questions. It is unclear why the logic on Parliament's website is different.</p>
     <h3>What counts as on time</h3>
     <p>An answer is on time if it is given on or before the due date. A holding answer to a named day question counts as late.</p>
+    <h3>Comparisons with last session</h3>
+    <p>Department pages compare this session so far with the same number of days from the start of the last one. Parliament's recesses and elections fall at different times in each session, so small changes may not mean much.</p>
     <h2>Why answers can be late</h2>
     <p>A late answer is not usually the result of a minister failing to clear it in time. An answer goes through several steps before it reaches the minister's office, and a delay can happen at any of them:</p>
     <ol>

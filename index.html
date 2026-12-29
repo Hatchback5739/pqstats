@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') || ''; } catch {}</script>
   <link rel="stylesheet" href="assets/style.css">
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js" defer></script>
   <script src="assets/app.js" defer></script>
@@ -23,8 +24,9 @@
       <label>To <input type="date" id="to"></label>
       <button type="button" id="this-session">This session</button>
       <label>Department <select id="dept"><option value="0">All departments</option></select></label>
+      <label>Minimum questions answered <select id="minimum"></select></label>
     </form>
-    <section><h2>Answered on time, by department</h2><div id="dept-table"></div></section>
+    <section><h2>Answered on time, by department</h2><p id="hidden-note" class="note" role="status"></p><div id="dept-table"></div></section>
     <div class="columns">
       <section><h2>Ministers answering most</h2><div id="minister-table"></div></section>
       <section><h2>Members asking most</h2><div id="mp-table"></div></section>

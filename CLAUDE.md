@@ -28,7 +28,7 @@ Data flows one way: public APIs → fetch scripts run by GitHub Actions → `dat
 
 | Script | Schedule (UTC) | Output |
 | --- | --- | --- |
-| `fetch_data.py` | daily 02:00 | `questions/YYYY.json`, and adds to `members.json` |
+| `fetch_data.py` | daily 02:00 (last 7 days; 30 on Sundays) | `questions/YYYY.json`, and adds to `members.json` |
 | `fetch_members.py` | daily 04:00 | `members.json` |
 | `fetch_bank_holidays.py` | 1 Jan and 1 Jul | `bank_holidays.json` (England and Wales dates) |
 
@@ -38,8 +38,9 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 
 - `store.py` reads and writes the raw questions, split into one file per year tabled because GitHub rejects files over 100 MB. It is an upsert keyed on question `id`: answered questions from the last `DAYS_BACK` days, then all currently unanswered ones. Rows are never deleted; ones Parliament no longer lists as open are flagged `lapsed`.
 - Rows are only refreshed when refetched. Adding or changing a field in `simplify()` therefore needs a backfill run to reach older rows (a large `DAYS_BACK`, or `TABLED_FROM`/`TABLED_TO` to go by date tabled, which also finds questions never answered), so don't assume every key is present.
-- `fetch_pages` raises if it reaches `max_pages` (500 rows per page), which is why answered questions are fetched in 30-day chunks.
+- `fetch_pages` raises if it reaches `max_pages` (500 rows per page), which is why answered questions are fetched in 31-day chunks.
 - The questions API sometimes returns 500s for several minutes. `get_page` waits these out (`PAGE_RETRY_WAITS`), but not 4xx errors such as rate limits, which more requests would prolong. A run that still fails commits nothing, and the next one covers the gap.
+- Only year files with changes are rewritten: `upsert` and `mark_lapsed` add to `changed_years`, so any new code that alters a row must too.
 - Member names and parties are copied into each question row at fetch time, with `members.json` as the lookup cache and the Members API as fallback.
 
 ### Members (`fetch_members.py`)
@@ -55,13 +56,17 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 - Unanswered questions have no minister in Parliament's data, so a minister's calendar shows their recent departments' questions.
 - Questions for the site are split into `questions.json` (this session, plus anything open), `archive.json` (last session) and `history.json` (older); the last two load only when the chosen dates need them. All are columnar to keep them small: `t` tabled, `a` answered, `u` due (days since `meta.epoch`), `d` department, `m` minister, `p` asking member, `f` bit flags.
 
+- `summary.json` (totals by department, with a comparison to the same point last session) and `monthly_depts.json` / `monthly_ministers.json` (rows of `[month, session, answered, on time]`; month is year × 12 + month − 1, session is 0 older, 1 last, 2 current) save pages from loading every question. Only custom dates that split a month need the full files (`loadMonths`).
+
 ### Front end (`assets/app.js`)
 
 - Each page sets `<body data-page>`, which selects a function in `pages`. The header, navigation and footer are injected by `layout()`.
 - Departments and ministers are measured by answered date, members by tabled date, except the overview page's member table, which uses answered date.
 - Favourites are department IDs in `localStorage`.
 - Escape data with `esc()` before putting it in HTML.
-- Shortened tables show `TOP` rows.
+- Shortened tables show `TOP` rows. `table()` makes every table sortable and downloadable: give each column a value function (4th item), and each table on a page its own caption. Sorting reorders only the rows shown.
+- Filters are kept in the address with `setParams()`; defaults are left out.
+- Colours are CSS variables using `light-dark()`. Charts read them with `colourOf()` and must be added to `redraws` to follow a theme change.
 - FullCalendar and Chart.js load from a CDN, only on the pages that use them. The department chart is dual-axis at the owner's request.
 
 The raw question files are tens of MB: inspect them with a Python one-liner rather than reading or grepping them.
