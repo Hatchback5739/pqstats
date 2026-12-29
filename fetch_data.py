@@ -12,6 +12,10 @@ MEMBERS_API_URL = "https://members-api.parliament.uk/api/Members"
 
 MEMBERS_CACHE_PATH = "data/members.json"
 
+# Seconds to wait before trying a page again once the session's own quick retries (about
+# a minute's worth) have failed, so a short outage at Parliament doesn't end the run
+PAGE_RETRY_WAITS = (60, 180, 300)
+
 
 def build_session():
     session = requests.Session()
@@ -22,6 +26,8 @@ def build_session():
         allowed_methods=["GET"],
         # A rate-limited API can ask for an hour's wait; fail instead of hanging.
         respect_retry_after_header=False,
+        # Return the last bad response, so callers can see its status code
+        raise_on_status=False,
     )
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
@@ -84,21 +90,29 @@ def get_member_info(session, member_id, party_cache):
     return "Unknown", "Unknown"
 
 
+def get_page(session, params):
+    """Gets one page of questions, waiting out server errors and dropped connections."""
+    for wait in (*PAGE_RETRY_WAITS, None):
+        try:
+            r = session.get(API_URL, params=params, timeout=60)
+            r.raise_for_status()
+            return r
+        except requests.RequestException as e:
+            # A 4xx won't fix itself, and retrying a rate limit (429) prolongs it
+            refused = e.response is not None and e.response.status_code < 500
+            if refused or wait is None:
+                raise
+            print(f"Page at skip={params['skip']} failed ({e}); trying again in {wait}s", flush=True)
+            time.sleep(wait)
+
+
 def fetch_pages(session, params, max_pages=100):
     items = []
     take = 500  # The API accepts up to 500 rows per page
     for page in range(max_pages):
         p = {**params, "take": take, "skip": page * take}
         time.sleep(1)  # Parliament blocks an IP address that asks too often
-        for attempt in range(3):
-            try:
-                r = session.get(API_URL, params=p, timeout=60)
-                r.raise_for_status()
-                break
-            except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError):
-                if attempt == 2:
-                    raise
-                time.sleep(5 * (attempt + 1))
+        r = get_page(session, p)
 
         results = r.json().get("results", [])
         if not results:

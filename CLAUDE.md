@@ -39,6 +39,7 @@ Each workflow runs `build_site_data.py` after its fetch. All three also support 
 - `store.py` reads and writes the raw questions, split into one file per year tabled because GitHub rejects files over 100 MB. It is an upsert keyed on question `id`: answered questions from the last `DAYS_BACK` days, then all currently unanswered ones. Rows are never deleted; ones Parliament no longer lists as open are flagged `lapsed`.
 - Rows are only refreshed when refetched. Adding or changing a field in `simplify()` therefore needs a backfill run to reach older rows (a large `DAYS_BACK`, or `TABLED_FROM`/`TABLED_TO` to go by date tabled, which also finds questions never answered), so don't assume every key is present.
 - `fetch_pages` raises if it reaches `max_pages` (500 rows per page), which is why answered questions are fetched in 30-day chunks.
+- The questions API sometimes returns 500s for several minutes. `get_page` waits these out (`PAGE_RETRY_WAITS`), but not 4xx errors such as rate limits, which more requests would prolong. A run that still fails commits nothing, and the next one covers the gap.
 - Member names and parties are copied into each question row at fetch time, with `members.json` as the lookup cache and the Members API as fallback.
 
 ### Members (`fetch_members.py`)
