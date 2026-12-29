@@ -412,14 +412,14 @@ const pages = {
 
       showDue(q, i => !d || q.d[i] === d);
     }
-    // Opens on the last week unless the address says otherwise
+    // Opens on this session unless the address says otherwise
     [from, to].forEach(input => { input.min = meta.data_from; input.max = todayIso; });
     from.value = param('from'); to.value = param('to');
     if (!from.value || !to.value || !from.checkValidity() || !to.checkValidity()) {
-      from.value = param('period') === 'session' ? meta.session_start : iso(7); to.value = iso(1);
+      from.value = meta.session_start; to.value = iso(1);
     }
-    $('#this-session').addEventListener('click', () => { from.value = meta.session_start; to.value = iso(1); setParams({ period: 'session', from: null, to: null }); render(); });
-    [from, to].forEach(input => input.addEventListener('change', () => { setParams({ period: null, from: from.value, to: to.value }); render(); }));
+    $('#this-session').addEventListener('click', () => { from.value = meta.session_start; to.value = iso(1); setParams({ from: null, to: null }); render(); });
+    [from, to].forEach(input => input.addEventListener('change', () => { setParams({ from: from.value, to: to.value }); render(); }));
     sharedSelect(dept, 'dept', render);
     sharedSelect(minimum, 'minimum', render);
     render();
